@@ -7,6 +7,7 @@
 //   - after the accumulation weeks comes one deload week, then a new block
 //   - you or the coach can start a deload or a new block early
 import { daysBetween } from "./model.js";
+import { rirSchedule, typeOf } from "./programs.js";
 
 export const RIR_SCHEDULES = Object.freeze({
   4: [3, 2, 1, 1],
@@ -20,7 +21,14 @@ const addDays = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 86400000).
 
 // sessionDates: unique training dates (any order). opts: { weeks, deloadFrom, newBlockFrom }
 // Returns { start, week, of, deload, reentry, paused, deloadEnds, number, reason }
-export function blockFor(sessionDates, date, { weeks = 5, deloadFrom = null, newBlockFrom = null } = {}) {
+// type: the program type in force (engine/programs.js); it sets the effort
+// schedule. Missing = Volume.
+export function blockFor(sessionDates, date, { type = null, ...opts } = {}) {
+  const b = blockCore(sessionDates, date, opts);
+  return type ? { ...b, type } : b;
+}
+
+function blockCore(sessionDates, date, { weeks = 5, deloadFrom = null, newBlockFrom = null } = {}) {
   const N = RIR_SCHEDULES[weeks] ? weeks : 5;
   const dates = [...new Set(sessionDates.filter((d) => d && d <= date))].sort();
   // Anchor: the first session after the last long break (or ever).
@@ -74,7 +82,8 @@ function weekOf(start, date, dates) {
 // offset: +1 easier / −1 harder (directive or the muscle's recovery today).
 export function rirFor(block, exercise, offset = 0) {
   if (block.deload) return DELOAD_RIR;
-  const sched = RIR_SCHEDULES[block.of] ?? RIR_SCHEDULES[5];
+  const base = RIR_SCHEDULES[block.of] ?? RIR_SCHEDULES[5];
+  const sched = block.type ? rirSchedule(block.type, base.length, base) : base;
   let r = sched[Math.min(block.week, sched.length) - 1] + offset;
   if (block.reentry) r = Math.max(r, 3);
   const compound = exercise?.kClass && exercise.kClass !== "isolation";
@@ -98,5 +107,6 @@ export function deloadSignal({ musclePerf = {}, joints = [], date }) {
 export function blockLine(block, rir) {
   if (block.deload) return "Deload week · easy sets, half the volume";
   if (block.reentry) return `Re-entry week · ${rir} in the tank`;
-  return `Week ${block.week} of ${block.of} · ${rir} in the tank`;
+  const t = block.type && block.type !== "volume" ? `${typeOf(block.type).name} · ` : "";
+  return `${t}Week ${block.week} of ${block.of} · ${rir} in the tank`;
 }

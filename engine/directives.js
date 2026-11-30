@@ -8,10 +8,11 @@
 // (`removed: true`) so a sync never brings a deleted one back.
 import { MUSCLES, PATTERNS } from "./catalog.js";
 import { PRIORITIES } from "./volume.js";
+import { PROGRAM_TYPES, TYPE_IDS, DEFAULT_TYPE } from "./programs.js";
 
 export const KINDS = Object.freeze([
   "schedule", "rep_floor", "rep_range", "muscle_priority", "volume", "effort",
-  "technique", "progression", "block_length", "deload", "new_block", "seed",
+  "technique", "progression", "block_length", "deload", "new_block", "seed", "program_type",
 ]);
 // Optional tools the planner may use. "add-ons" = a short extra exercise for
 // a lagging small muscle on a day that doesn't otherwise train it.
@@ -71,8 +72,18 @@ export function cleanDirective(d, { now = null, idFn = null } = {}) {
       const load = Number(d.load), reps = int(d.reps, 1, 50);
       return d.exerciseId && load > 0 && reps != null ? { ...base, exerciseId: String(d.exerciseId), load, reps, rir: int(d.rir ?? 2, 0, 6) ?? 2 } : null;
     }
+    case "program_type":
+      return TYPE_IDS.includes(d.type) ? { ...base, type: d.type } : null;
     default: return null;
   }
+}
+
+// Program type in force on each date: every program_type directive (not
+// just the latest), oldest first, so past sets keep the type they were done
+// under.
+export function programTimeline(list = []) {
+  return list.filter((d) => d && !d.removed && d.kind === "program_type" && TYPE_IDS.includes(d.type) && d.at)
+    .sort(chrono).map((d) => ({ from: d.at, type: d.type }));
 }
 
 // Later directives override earlier ones of the same kind and scope.
@@ -105,6 +116,7 @@ export function resolveDirectives(list = [], { defaults = {} } = {}) {
     minReps: {}, repRanges: {}, priorities: {}, nudges: [], effortOffset: 0,
     techniques: { "myo-reps": true, "lengthened-partials": true, supersets: true, "add-ons": true },
     progression: defaults.progression ?? "balanced", blockWeeks: 5, deloadFrom: null, newBlockFrom: null, seeds: {},
+    programType: DEFAULT_TYPE, programTimeline: programTimeline(list),
   };
   for (const d of act) {
     switch (d.kind) {
@@ -120,6 +132,7 @@ export function resolveDirectives(list = [], { defaults = {} } = {}) {
       case "deload": if (!out.deloadFrom || d.from > out.deloadFrom) out.deloadFrom = d.from; break;
       case "new_block": if (!out.newBlockFrom || d.from > out.newBlockFrom) out.newBlockFrom = d.from; break;
       case "seed": out.seeds[d.exerciseId] = { load: d.load, reps: d.reps, rir: d.rir }; break;
+      case "program_type": out.programType = d.type; break;
       default: break;
     }
   }
@@ -145,6 +158,7 @@ export function describeDirective(d, index = null) {
     case "deload": return `Deload from ${d.from}`;
     case "new_block": return `New block from ${d.from}`;
     case "seed": return `Start ${exName(d.exerciseId)} at ${d.load} × ${d.reps}`;
+    case "program_type": return `${PROGRAM_TYPES[d.type]?.name ?? d.type} block`;
     default: return d.kind;
   }
 }

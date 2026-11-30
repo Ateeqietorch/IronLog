@@ -1,6 +1,7 @@
 # Program Types — spec
 
-Status: proposed (Nov 25 2026). Builds on the rep-jump fix and calibration test sets (commit 697389b).
+Status: steps 1–4, 6 and 7 built (Nov 30 2026): tempo table, set context (derived from the dated program-type directives, so no sheet column or backend change), like-for-like history with conversion and test sets, program types with effort/sets/reps/rest/techniques, Plan-tab picker and next-block suggestion, tempo chip, coach prompt.
+Not built yet: §6 joint-flag rules and check-ins (joint flags already drop stretch pauses), Stretch/Metabolic exercise preference when choosing exercises, myo-rep clusters counting as 2 hard sets, and split progress lines on the Plan tab.
 
 ## 1. Why, and what the research actually says
 

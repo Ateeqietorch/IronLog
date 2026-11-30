@@ -20,6 +20,7 @@
 import { daysBetween, defaultK } from "./model.js";
 import { ladderFor, toEffective, aimReps } from "./prescribe.js";
 import { comparePerformance } from "./volume.js";
+import { typeRange } from "./programs.js";
 
 export const LEVERS = Object.freeze(["add-reps", "add-load", "coarse", "hold", "back-off", "recalibrate", "intensify", "deload", "calibrate"]);
 export const DEFAULT_DECAY = 0.975; // per-set strength drop at a steady effort, from Ateeq's sets
@@ -46,7 +47,9 @@ export function exerciseHistory(sets, id) {
 // The rep range in force: the slot's, then any directive (a per-exercise or
 // per-pattern range, then a minimum-reps floor).
 export function effectiveRange(slotRange, ex, dir = null) {
-  let [lo, hi] = slotRange ?? ex?.defaultRepRange ?? [8, 12];
+  // A program type with its own ranges (Tempo, Metabolic, Strength base)
+  // replaces the slot's; your own range and floor directives still win.
+  let [lo, hi] = typeRange(dir?.programType, ex) ?? slotRange ?? ex?.defaultRepRange ?? [8, 12];
   const kind = ex?.kClass === "isolation" ? "isolation" : "compound";
   const rr = dir?.repRanges ?? {};
   const pick = rr[ex?.id] ?? rr[ex?.pattern] ?? rr[kind] ?? rr.all;

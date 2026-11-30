@@ -139,6 +139,8 @@ function nowCard(s, e) {
   const manualFirst = !e.plan && e.logged.length === 0;
   const partner = partnerOf(s, s.cur);
   const technique = e.plan?.technique && !done ? `<div class="technique"><i class="ti ti-bolt" aria-hidden="true"></i>${e.plan.technique === "myo-reps" ? "After the last set: myo-reps. Rest 15 s, do 3–5 reps, repeat 3 times." : "After the last set: long-length partials. Keep going with half reps in the stretched half until you can't."}</div>` : "";
+  // Tempo chip: lower – pause in the stretch – lift – pause at the top.
+  const tempoChip = e.tempo && !done ? `<button class="tempo-chip" id="tempo-btn" aria-label="Tempo ${esc(e.tempo.code)}: ${esc(e.tempo.text)}"><i class="ti ti-metronome" aria-hidden="true"></i><b class="num">${esc(e.tempo.code)}</b><span>${esc(e.tempo.text)}</span></button>` : "";
 
   const rows = Array.from({ length: e.sets }, (_, i) => {
     const l = e.logged.find((x) => x.index === i);
@@ -173,6 +175,7 @@ function nowCard(s, e) {
       <span class="load">${manualFirst ? "—" : fmt(t.load)}</span><span class="x">×</span><span class="reps">${manualFirst ? "?" : t.reps}</span>
     </div>
     <div class="units"><span style="min-width:120px">${unitsFor(e.ex)}</span><span>reps</span></div>`}
+    ${tempoChip}
     ${lastTimeRow(s, e)}
     ${reasonText ? `<button class="reason" id="why"><i class="ti ${icon}" aria-hidden="true"></i><span>${esc(reasonText)}</span></button>` : ""}
     ${technique}
@@ -388,6 +391,7 @@ function bind(root, s) {
   }));
   root.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => editSheet(Number(b.dataset.edit))));
   root.querySelector("#why")?.addEventListener("click", whySheet);
+  root.querySelector("#tempo-btn")?.addEventListener("click", tempoSheet);
   root.querySelector("#last-btn")?.addEventListener("click", lastTimeSheet);
   root.querySelector("#prev-ex")?.addEventListener("click", () => s.cur > 0 && setSession({ ...s, cur: s.cur - 1 }));
   root.querySelector("#next-ex")?.addEventListener("click", () => s.cur < s.exercises.length - 1 && setSession({ ...s, cur: s.cur + 1 }));
@@ -521,7 +525,7 @@ function commit(exIdx, entry) {
   // Supersets: a short walk to the partner after the first one, a shared rest after the second.
   const partner = partnerOf(next, exIdx);
   const partnerOpen = partner != null && !isDone(next.exercises[partner]);
-  const seconds = partnerOpen ? (partner > exIdx ? 20 : 75) : null;
+  const seconds = partnerOpen ? (partner > exIdx ? 20 : 75) : (e.restSec ?? null);
   if (!isDone(next.exercises[exIdx]) || !sessionDone(next)) startRest(ex, { next: nextUpText(next), seconds });
   const finished = isDone(next.exercises[exIdx]) && !isDone(e) && entry.index == null;
   const what = isDone(next.exercises[exIdx]) ? `${ex?.name ?? e.name} done` : `Set ${(entry.index ?? e.logged.length) + 1} logged`;
@@ -621,4 +625,21 @@ function editSheet(index) {
     closeSheet();
     commit(s.cur, { index: editing?.index, load, reps: entryReps, rir });
   });
+}
+
+// What the tempo means, and why this one for this exercise.
+function tempoSheet() {
+  const s = state.session;
+  const e = s?.exercises?.[s.cur];
+  const t = e?.tempo;
+  if (!t) return;
+  const [a, b, c, d] = t.code.split("-");
+  const cell = (n, label) => `<div class="tempo-cell"><b class="num">${n}</b><span>${label}</span></div>`;
+  sheet(`<h2>Tempo ${esc(t.code)}</h2>
+    <div class="tempo-grid">${cell(a, "down")}${cell(b, "pause in stretch")}${cell(c === "1" ? "1" : c, "up, with intent")}${cell(d, "hold at top")}</div>
+    <p class="review-txt">${esc(t.text)}</p>
+    <p class="review-txt">${esc(t.why)}</p>
+    ${t.changed?.length ? `<p class="review-txt mut">Adjusted: ${esc(t.changed.join("; "))}.</p>` : ""}
+    <p class="review-txt mut">${t.mode === "block" ? "Tempo block: weights are compared only with sets at this same tempo, so lighter numbers here aren't a step back." : "Reps slowing down as you tire is fine. Keep the lowering controlled and the pause real; no bouncing."}</p>
+    <button class="primary" id="tempo-ok"><i class="ti ti-check" aria-hidden="true"></i>Got it</button>`).querySelector("#tempo-ok").addEventListener("click", closeSheet);
 }

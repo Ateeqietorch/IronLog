@@ -16,3 +16,5 @@ export * as progress from "./progress.js";
 export * as block from "./block.js";
 export * as directives from "./directives.js";
 export * as brain from "./brain.js";
+export * as programs from "./programs.js";
+export * as tempo from "./tempo.js";

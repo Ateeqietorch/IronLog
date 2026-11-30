@@ -83,12 +83,12 @@ export function planOne({ slot, ex, models, date, weekInfo, bodyweight = null, p
   const d = it.decision;
   if (d.lever === "calibrate" || !d.sets?.length) {
     const p = planExercise({ slot: { ...slot, sets: it.sets, repRange: it.repRange }, ex, models, date, weekInfo, bodyweight, policy, gymProfile, rir: it.rir, seed: ctx.directives?.seeds?.[ex.id] ?? null, presized: true });
-    return { ...p, rir: it.rir, repRange: it.repRange, sets: p.plan?.sets.length ?? it.sets, lever: "calibrate", label: "Calibrate" };
+    return { ...p, rir: it.rir, repRange: it.repRange, sets: p.plan?.sets.length ?? it.sets, lever: "calibrate", label: "Calibrate", tempo: it.tempo ?? null, restSec: it.restSec ?? null };
   }
   const plan = decisionToPlan(d, { ex, rir: it.rir, models: found, bodyweight });
   // A test set snaps today's estimate to what you actually do (gainCap 1 on set 1).
   const mode = d.reason?.test ? "calibrating" : "coached";
-  return { plan, mode, ...found, rir: it.rir, repRange: it.repRange, sets: plan.sets.length, lever: d.lever, label: d.reason?.test ? "Test set" : it.label };
+  return { plan, mode, ...found, rir: it.rir, repRange: it.repRange, sets: plan.sets.length, lever: d.lever, label: d.reason?.test ? "Test set" : it.label, tempo: it.tempo ?? null, restSec: it.restSec ?? null };
 }
 
 export function buildSession({ day, index, models, date, weekInfo, bodyweight = null, policy = "balanced", gymProfile = null, brain = null, ctx = null }) {

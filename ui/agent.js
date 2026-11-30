@@ -18,6 +18,7 @@ import { groceryPlan, SNACK_SWAPS, food } from "../engine/foods.js";
 import { normalizeMeal } from "./meals.js";
 import { active, describe as describeRule } from "../data/constraints.js";
 import { describeDirective, KINDS, TECHNIQUES, niceMuscleName } from "../engine/directives.js";
+import { TYPE_IDS } from "../engine/programs.js";
 import { MUSCLES, PATTERNS } from "../engine/catalog.js";
 import { exerciseHistory } from "../engine/progress.js";
 import { e1rm } from "../engine/model.js";
@@ -53,7 +54,7 @@ export const TOOLS = [
   },
   {
     name: "set_directive",
-    description: "Change how the engine plans from now on. This is how you change numbers: the engine recomputes today's workout and every future one from these. Kinds: schedule {daysPerWeek, minutes}; rep_floor {minReps, scope}; rep_range {range:[lo,hi], scope}; muscle_priority {muscle, level: specialize|grow|maintain|indirect}; volume {muscle, change: ±sets per session}; effort {offset: +1 easier / −1 harder}; technique {allow:[], block:[]} (myo-reps, lengthened-partials, supersets, add-ons); progression {style: reps-first|balanced|load-first}; block_length {weeks: 4–6}; deload {from: date}; new_block {from: date}; seed {exerciseId, load, reps, rir} (a starting estimate for an exercise with no history). scope = all | compound | isolation | a movement pattern | an exercise id. Returns today's recomputed plan.",
+    description: "Change how the engine plans from now on. This is how you change numbers: the engine recomputes today's workout and every future one from these. Kinds: schedule {daysPerWeek, minutes}; rep_floor {minReps, scope}; rep_range {range:[lo,hi], scope}; muscle_priority {muscle, level: specialize|grow|maintain|indirect}; volume {muscle, change: ±sets per session}; effort {offset: +1 easier / −1 harder}; technique {allow:[], block:[]} (myo-reps, lengthened-partials, supersets, add-ons); progression {style: reps-first|balanced|load-first}; block_length {weeks: 4–6}; deload {from: date}; new_block {from: date}; seed {exerciseId, load, reps, rir} (a starting estimate for an exercise with no history). program_type {type: volume|tempo|metabolic|stretch|strength} (switches the block type and starts a new block today). scope = all | compound | isolation | a movement pattern | an exercise id. Returns today's recomputed plan.",
     input_schema: {
       type: "object",
       properties: {
@@ -66,6 +67,7 @@ export const TOOLS = [
         block: { type: "array", items: { type: "string", enum: [...TECHNIQUES] } }, style: { type: "string", enum: ["reps-first", "balanced", "load-first"] },
         weeks: { type: "integer" }, from: { type: "string", description: "YYYY-MM-DD; default today." },
         exerciseId: { type: "string" }, load: { type: "number" }, reps: { type: "integer" }, rir: { type: "integer" },
+        type: { type: "string", enum: [...TYPE_IDS], description: "program_type only." },
       },
       required: ["kind", "mode"],
     },
@@ -171,6 +173,7 @@ const RULES = [
   "- Every number comes from the engine. Per exercise it picks one lever from what the lifter did last time: add-reps (same weight; reps = last reps + (reps left last time − reps left target today) + 1, so a harder effort target means fewer reps, never a hidden strength jump), add-load (top of the rep range reached: smallest sensible step up, reps reset), coarse (next weight too big a jump: extra reps first), hold (last time was a grind, under the range, or 17–28 days away), back-off (two sessions under the range: lighter), recalibrate (4+ weeks away: ~1% lighter per week off past two, set 1 checks it), intensify (no progress for 2+ sessions: myo-reps or long-length partials on the last set), deload. Calibration: the first time an exercise comes up in a new block, or after 17+ days away from it, set 1 is a test set to about 1 rep left and the rest of the sets are recalculated from it. Sets that would fall under the range drop to a lighter back-off weight. After each logged set the rest of today's sets adjust.",
   "- Sets are decided per muscle, not per exercise: each muscle has a sets-per-session target that starts from what the lifter has been doing, then moves with their feedback (soreness before; pump and workload after) and performance: +2 when pump is low, workload easy and they recovered early; +1 when there's room; hold when they only just recovered or the workload is already high; −1 when still sore or performance drops twice. Floors keep every muscle at a growth minimum per week (chest/back/quads/biceps/side delts ~8, triceps/hamstrings ~6, rear delts 6); ceilings stop it past what most people recover from. A muscle under its minimum gets extra sets that day, and a lagging small muscle can get a short add-on exercise on a day that doesn't train it.",
   "- Blocks: weeks of rising effort (reps in reserve 3→2→2→1→1 for a 5-week block; compounds never closer than 1), then a deload week. Breaks of 14+ days start a new block; shorter breaks pause it. A deload is offered early when performance drops on two muscles twice in a row or two exercises hurt.",
+  "- Program types (context.engine.block.type): every block has one. Volume (default: sets climb from minimum toward maximum, RIR 3→1). Tempo / Control (~3/4 of the sets, compounds 6–12 and isolation 8–15, RIR 2→1, a set tempo such as 3-1-1-0 = 3 s down, 1 s pause in the stretch, up with intent, no top hold; good for cranky joints or a lift that feels unsure). Metabolic / Density (isolation 15–30 with 60–90 s rest and myo-reps after the last set on machines/cables, compounds 8–12, RIR 2→0 on isolation). Stretch (normal sets with a 1–2 s pause in the stretch, long-length partials after the last set on machines/cables). Strength base (compounds 5–8 with ~3.5 min rest, isolation 10–15, ~4/5 of the sets, RIR 3→2). Switching starts a new block with test sets. Like-for-like rule: progress is only compared within the same context (tempo sets vs tempo sets), so lighter weights in a tempo block are not a step back; the first session in a new context starts from normal weights converted (~12% lighter for tempo, ~7% for a stretch pause) and set 1 checks it. Every tempo is 8 s a rep or less; tempo is a control and consistency tool, not extra growth by itself, and rotating types doesn't add growth on its own: Volume stays the default. A joint flag drops stretch pauses on exercises that load that joint. Each exercise's tempo is in today[].tempo.",
   "- Time: over the minutes budget, isolation work becomes supersets, then sets come off muscles already ahead. Lagging muscles' exercises move earlier so they don't get cut.",
   "How you change things: set_directive changes the engine's inputs (minimum reps, rep ranges, muscle priorities, sets per session, effort, schedule and minutes, techniques, progression style, block length, deload / new block, a starting seed for a new exercise); change_workout changes today's exercises or the program; log_feedback records what they tell you. Each returns the recomputed plan: tell them the result in one line (e.g. 'Done: bench is now 175 × 9, 9, 8'). Use set_numbers only when they ask for specific numbers or the exercise has no history.",
   "mode: apply when the lifter asked for the change (they can undo it). propose when it's your own idea (they get Apply / Not now). Never claim something changed unless a tool applied it.",
@@ -200,7 +203,7 @@ function todayContext() {
   return {
     date: s.date, day: s.dayLabel, dayKey: s.dayKey, current: s.cur,
     exercises: s.exercises.map((e, i) => ({
-      index: i, name: e.ex?.name ?? e.name, id: e.ex?.id ?? null, sets: e.sets, lever: e.lever ?? null, range: e.slot?.repRange,
+      index: i, name: e.ex?.name ?? e.name, id: e.ex?.id ?? null, sets: e.sets, lever: e.lever ?? null, range: e.slot?.repRange, ...(e.tempo ? { tempo: e.tempo.code } : {}), ...(e.restSec ? { restSec: e.restSec } : {}),
       plan: e.plan?.sets?.map((x) => `${x.load}x${x.reps}@${x.rir}`).join(" "), done: isDone(e),
       logged: e.logged.map((l) => `${l.load}x${typeof l.reps === "object" ? `L${l.reps.L}/R${l.reps.R}` : l.reps}@${l.rir}`).join(" "),
       ...(e.superset ? { superset: e.superset } : {}), ...(e.addOn ? { addOnFor: e.addOn } : {}), ...(e.userNote ? { note: e.userNote } : {}),

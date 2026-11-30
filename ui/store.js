@@ -56,13 +56,14 @@ function rebuildModels() {
 }
 
 // ── Directives and feedback (the coach brain's inputs) ─────────────────────
-export const directives = () => resolveDirectives(state.directives, { defaults: { minutes: state.settings.minutes ?? null, progression: state.settings.policy ?? "balanced" } });
+// Joint flags ride along so tempo can drop stretch pauses on flagged joints.
+export const directives = () => ({ ...resolveDirectives(state.directives, { defaults: { minutes: state.settings.minutes ?? null, progression: state.settings.policy ?? "balanced" } }), constraints: active(state.constraints ?? []) });
 export const brainCtx = () => {
   const dir = directives();
   let block = state.session?.block ?? state.plan?.block ?? null;
   if (!block) {
     const dates = [...new Set(state.normSets.map((x) => x.date))].filter((d) => d < today());
-    block = blockFor(dates, today(), { weeks: dir.blockWeeks, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom });
+    block = blockFor(dates, today(), { weeks: dir.blockWeeks, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom, type: dir.programType });
   }
   return { sets: state.normSets, block, directives: dir };
 };
@@ -281,6 +282,13 @@ let dirSeq = 0;
 export function addDirective(raw, { source = "user" } = {}) {
   const d = cleanDirective({ ...raw, source: raw.source ?? source, at: raw.at ?? today() }, { idFn: () => `d${Date.now().toString(36)}${(dirSeq++).toString(36)}` });
   if (!d) return null;
+  // A new program type starts a new block today (week 1, with test sets), so
+  // effort, ranges and tempo all change together.
+  if (d.kind === "program_type" && raw.newBlock !== false) {
+    const nb = cleanDirective({ kind: "new_block", from: d.at, source: d.source, at: d.at, note: `Started the ${d.type} block` }, { idFn: () => `d${Date.now().toString(36)}${(dirSeq++).toString(36)}` });
+    setDirectives([...state.directives, d, nb]);
+    return d;
+  }
   setDirectives([...state.directives, d]);
   return d;
 }

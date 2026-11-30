@@ -3,6 +3,7 @@ import { state, setSettings, newBlock, deloadNow, updateSessionNotes, liveDirect
 import { describeDirective, niceMuscleName } from "../engine/directives.js";
 import { GROWN } from "../engine/volume.js";
 import { rirFor } from "../engine/block.js";
+import { PROGRAM_TYPES, TYPE_IDS, typeOf, suggestNextType } from "../engine/programs.js";
 import { e1rm } from "../engine/model.js";
 import { esc, sheet, closeSheet, fmtDate, setHaptics, toast } from "./dom.js";
 import { isIOS, notifySupported, requestNotify, testAlert, runIosTimer } from "./rest.js";
@@ -82,6 +83,27 @@ export function renderProgress(root) {
       </div>
     </section>` : "";
 
+  // Program type (PROGRAM-TYPES-SPEC.md §2, §7)
+  const curType = typeOf(dir.programType);
+  let suggestion = null;
+  if (b?.deload || (b && !b.deload && b.week >= b.of)) {
+    const flags = (state.constraints ?? []).filter((c) => !c.removed && c.type === "joint_flag" && c.source !== "default");
+    const hist = (dir.programTimeline ?? []).map((x) => x.type).slice(0, -1);
+    const sg = suggestNextType({ current: curType.id, stalled: plan?.deloadSignal?.muscles ?? [], jointFlag: flags.length > 0, history: hist });
+    if (sg.type !== curType.id) suggestion = sg;
+  }
+  const typeCard = `<section class="card plan-card">
+      <div class="label" style="margin-top:0"><i class="ti ti-adjustments-horizontal" aria-hidden="true"></i> Program type</div>
+      <div class="ex-name">${esc(curType.name)}</div>
+      <p class="review-txt">${esc(curType.about)}</p>
+      <p class="review-txt mut">Progress means: ${esc(curType.progress)}</p>
+      ${suggestion ? `<div class="notice" style="margin:8px 0">Next block: <b>${esc(typeOf(suggestion.type).name)}</b>. ${esc(suggestion.why)}</div>` : ""}
+      <div class="prop-acts">
+        ${suggestion ? `<button class="secondary" id="pl-type-sg" data-type="${esc(suggestion.type)}" style="height:44px">Use ${esc(typeOf(suggestion.type).name)}</button>` : ""}
+        <button class="secondary" id="pl-type" style="height:44px">Change type</button>
+      </div>
+    </section>`;
+
   const sched = `<div class="group-title">Schedule</div><div class="rows">
       <button class="list-btn" id="pl-days"><span>Days a week</span><span class="mut">${dir.schedule.daysPerWeek ?? `about ${plan?.daysPerWeek ?? "—"} (from your log)`} <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
       <button class="list-btn" id="pl-mins"><span>Minutes per workout</span><span class="mut">${dir.schedule.minutes ?? `${plan?.budget ?? 75} (default)`} <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
@@ -125,6 +147,7 @@ export function renderProgress(root) {
 
   root.innerHTML = `<header class="p-head"><h1>Plan</h1>${gear}</header>
     ${blockCard}
+    ${typeCard}
     ${plan?.deloadSignal && !b?.deload ? `<div class="notice warn">${esc(plan.deloadSignal.reason)} Consider a deload.</div>` : ""}
     ${sched}
     ${volume}
@@ -138,6 +161,8 @@ export function renderProgress(root) {
   root.querySelector("#pl-days")?.addEventListener("click", () => numberSheet("Days a week you can train", dir.schedule.daysPerWeek ?? plan?.daysPerWeek ?? 4, 1, 7, (v) => addDirective({ kind: "schedule", daysPerWeek: v, minutes: dir.schedule.minutes ?? undefined }), "Used to spread each muscle's weekly sets over the days you actually train."));
   root.querySelector("#pl-mins")?.addEventListener("click", () => numberSheet("Minutes per workout", dir.schedule.minutes ?? plan?.budget ?? 75, 20, 150, (v) => addDirective({ kind: "schedule", minutes: v, daysPerWeek: dir.schedule.daysPerWeek ?? undefined }), "Over this, isolation work becomes supersets first, then sets come off muscles that are already ahead.", 5));
   root.querySelector("#pl-prio")?.addEventListener("click", prioritySheet);
+  root.querySelector("#pl-type")?.addEventListener("click", programTypeSheet);
+  root.querySelector("#pl-type-sg")?.addEventListener("click", (ev) => chooseType(ev.currentTarget.dataset.type));
   const tech = (id, names) => root.querySelector(`#${id}`)?.addEventListener("change", (ev) => {
     addDirective({ kind: "technique", ...(ev.target.checked ? { allow: names } : { block: names }) });
     toast(ev.target.checked ? "On" : "Off");
@@ -164,6 +189,28 @@ function numberSheet(title, value, min, max, onSave, sub = "", step = 1) {
     if (!(v >= min && v <= max)) return toast(`Pick ${min}–${max}`);
     closeSheet(); onSave(v); toast("Saved. Today's plan is updated");
   });
+}
+
+function chooseType(type) {
+  const t = typeOf(type);
+  if (!confirm(`Start a ${t.name} block today? It starts a new block: week 1, with a test set on each exercise.`)) return false;
+  addDirective({ kind: "program_type", type });
+  closeSheet();
+  toast(`${t.name} block started. Today's plan is updated`);
+  return true;
+}
+
+function programTypeSheet() {
+  const cur = resolved().programType;
+  const opts = TYPE_IDS.map((id) => {
+    const t = PROGRAM_TYPES[id];
+    return `<button class="type-opt" data-type="${id}" aria-pressed="${id === cur}"><b>${esc(t.name)}${id === "volume" ? " (default)" : ""}</b>${esc(t.about)}<span class="mut">Progress: ${esc(t.progress)}</span></button>`;
+  }).join("");
+  const el = sheet(`<h2>Program type</h2><div class="sub">Every type keeps sets close to failure. They differ in how: sets, reps, tempo and rest. Switching starts a new block with test sets, and weights are only compared within the same type of work.</div><div class="type-list">${opts}</div>`);
+  el.querySelectorAll("[data-type]").forEach((x) => x.addEventListener("click", () => {
+    if (x.dataset.type === cur) return closeSheet();
+    chooseType(x.dataset.type);
+  }));
 }
 
 function prioritySheet() {
