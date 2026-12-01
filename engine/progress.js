@@ -111,9 +111,18 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
   const prev = history.length > 1 ? history[history.length - 2] : null;
   const gap = Math.max(0, daysBetween(last.date, date));
   // Top set: the heaviest load you used (ramping up is common), and of the
-  // sets at that load, the first one.
+  // sets at that load, the one that showed the most strength once effort and
+  // fatigue are counted (usually the first). 80×10, 80×12, 80×15 means set 1
+  // wasn't really close to failure: set 3 is the honest reading, so judging
+  // by set 1 alone would call 80 too heavy when it's light.
   const topLoad = Math.max(...last.sets.map((s) => s.load));
-  const top = last.sets.find((s) => s.load === topLoad);
+  const atTopLoad = last.sets.filter((s) => s.load === topLoad);
+  const firstTop = atTopLoad[0];
+  const shown = (s) => (s.reps + rirClamp(s.rir, rir)) / decay ** Math.max(0, last.sets.indexOf(s) - last.sets.indexOf(firstTop));
+  const top = atTopLoad.reduce((b, s) => (shown(s) > shown(b) + 0.5 ? s : b), firstTop);
+  // Later sets beat the first by more than fatigue explains: the per-set
+  // copy can't be trusted, so today's sets come from the best set instead.
+  const uneven = top !== firstTop;
   const lad = candidates(ex, ladder ?? ladderFor(ex, gymProfile), bodyweight);
   const effOf = (logged) => candidates(ex, [logged], bodyweight)[0]?.eff ?? logged;
   const isolation = ex.kClass === "isolation";
@@ -163,8 +172,14 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
       // Same weight, same effort-adjusted capacity: last reps + reps left
       // last time − reps left today, then the progression on top. Rounded
       // down so the target never asks for more than you showed.
-      const reps = Math.floor(b.reps + rirShift(b.rir, r) + add + extra);
+      let reps = Math.floor(b.reps + rirShift(b.rir, r) + add + extra);
+      if (uneven && b.load === topLoad) reps = Math.max(reps, Math.floor(repsAt(Elast, eTop, k, decay, i, r)) + add);
       out.push({ index: i, load: b.load, reps: Math.max(1, Math.min(c, reps)), rir: r });
+    }
+    // Same weight, same effort: a later set never asks for more reps than
+    // an earlier one (you only get more tired).
+    for (let i = 1; i < out.length; i++) {
+      if (out[i].load === out[i - 1].load && out[i].reps > out[i - 1].reps) out[i] = { ...out[i], reps: out[i - 1].reps };
     }
     // Keep sets in the range: a set that would fall under it gets a lighter load.
     const t0 = out.find((x) => x.load === topLoad) ?? out[0];
@@ -182,6 +197,9 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
 
   const result = (lever, setsOut, text, extra = {}) => {
     const s = setsOut.map((x, i) => ({ ...x, last: i === setsOut.length - 1 }));
+    // Same weight, same effort: never more reps on a later set.
+    for (let i = 1; i < s.length; i++) if (s[i].load === s[i - 1].load && s[i].reps > s[i - 1].reps) s[i] = { ...s[i], reps: s[i - 1].reps };
+    text = text.replace(fmt(setsOut), fmt(s));
     if (finalWeek && isolation && r <= 1) s[s.length - 1] = { ...s[s.length - 1], rir: 0 };
     // Calibration: set 1 is a test set taken to about 1 rep left at the same
     // weight. The sets after it are recalculated from what you actually do.
@@ -264,7 +282,9 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
       const setsOut = fromEstimate(Elast, r, { maxEff: eTop - 1e-6 });
       return result("back-off", setsOut, `Two sessions in a row under ${lo} reps at ${top.load}, so lighter to get back in range: ${fmt(setsOut)}.`, { from: top.load, to: setsOut[0].load });
     }
-    const ti = last.sets.indexOf(top);
+    // The extra rep goes on the first set at that weight (the freshest);
+    // the ordering rule in result() keeps later sets from passing it.
+    const ti = last.sets.indexOf(firstTop);
     const setsOut = anchored(0).map((s, i) => (i === ti ? { ...s, reps: Math.max(s.reps, Math.min(lo, top.reps + 1)) } : s));
     return result("hold", setsOut, `Under the range last time (${top.reps} at ${top.load}). Same weight, aim for ${setsOut[ti]?.reps ?? lo}: ${fmt(setsOut)}.`);
   }
@@ -283,7 +303,9 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
   if (technique) {
     return result("intensify", setsOut, `No progress for ${stalls} sessions, so same plan plus ${technique === "myo-reps" ? "myo-reps after the last set (rest 15 s, 3–5 reps, repeat 3×)" : "long-length partials after the last set (half reps in the stretched half until failure)"}: ${fmt(setsOut)}.`, { technique });
   }
-  const why = shift <= -1
+  const why = uneven
+    ? `Set ${last.sets.indexOf(top) + 1} last time (${top.load}×${top.reps}) showed more than set 1 (${firstTop.load}×${firstTop.reps}), so set 1 wasn't really near failure. Today goes by your best set, and later sets never ask for more than earlier ones`
+    : shift <= -1
     ? `Last time you had ${top.rir} left; today's target is ${r} left, so fewer reps at the same weight, plus one for progress`
     : shift >= 1 ? `Last time looked easier than today's target (${top.rir} left vs ${r}), so more reps` : "One more rep than last time";
   return result("add-reps", setsOut, `${why}: ${fmt(setsOut)}.`, { inc: Math.max(...setsOut.map((x, i) => x.reps - (last.sets[Math.min(i, last.sets.length - 1)]?.reps ?? x.reps))), shift });
