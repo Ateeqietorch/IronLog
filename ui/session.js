@@ -153,6 +153,37 @@ export function target(e) {
 
 const repsMin = (reps) => (typeof reps === "object" ? Math.min(reps.L, reps.R) : reps);
 
+// Did a logged set match or beat its prescription? Same or more weight, and
+// at least as many reps; or, if you went closer to failure than asked, at
+// least as many reps plus reps-in-reserve as planned.
+export function metOrBeat(rec, planned) {
+  if (!planned || Number(rec.load) < Number(planned.load)) return false;
+  const reps = repsMin(rec.reps);
+  if (reps < planned.reps) return false;
+  const rir = Number(rec.rir), prir = Number(planned.rir);
+  if (!Number.isFinite(rir) || !Number.isFinite(prir) || rir >= prir) return true;
+  return reps + rir >= planned.reps + prir;
+}
+
+// Keep each remaining set at or above what you were shown before the set
+// you just beat; increases from the recalculation still go through.
+export function noLowerThan(plan, before, rec, planned, ex) {
+  if (!plan?.sets || !before?.sets) return plan;
+  let held = false;
+  const sets = plan.sets.map((s) => {
+    const old = before.sets.find((x) => x.index === s.index);
+    if (!old || s.index <= rec.index) return s;
+    if (s.load < old.load || (s.load === old.load && s.reps < old.reps)) { held = true; return { ...old }; }
+    return s;
+  });
+  if (!held) return plan;
+  const unit = ex?.loadType === "dumbbell-pair" ? " lb each hand" : " lb";
+  const next = sets.find((s) => s.index > rec.index);
+  const beat = repsMin(rec.reps) > planned.reps || Number(rec.load) > Number(planned.load);
+  const text = `${rec.load}×${repsMin(rec.reps)} ${beat ? "beat" : "matched"} today's plan (${planned.load}×${planned.reps}), so the rest stay at least where they were.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`;
+  return { ...plan, sets, text };
+}
+
 // Log a set and recompute the sets that haven't started.
 export function logSet(session, exIdx, entry, now = null) {
   const s = structuredClone(session);
@@ -177,7 +208,11 @@ export function logSet(session, exIdx, entry, now = null) {
       // exercise, which reads as the app changing its mind for no reason.
     } else if (e.plan && (e.mode === "coached" || e.mode === "calibrating")) {
       // Calibration sets snap the estimate to what you just did (spec §6.3).
+      const before = e.plan;
       e.plan = recalcRemaining({ ...common, plan: e.plan, model: e.model, models: e.models, gainCap: e.mode === "calibrating" && si === 0 ? 1 : 0.5 });
+      // Judge the set against what was prescribed for today, not the strength
+      // model: matching or beating the plan never lowers the sets after it.
+      if (planned && !planned.test && metOrBeat(rec, planned)) e.plan = noLowerThan(e.plan, before, rec, planned, e.ex);
     } else if (!e.plan && e.mode === "manual") {
       // First set on an unknown exercise: build a model from it, then coach the rest.
       let m = newModel(e.ex.id, { kClass: e.ex.kClass });
