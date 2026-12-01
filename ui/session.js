@@ -131,6 +131,35 @@ function buildFromBrain({ day, index, models, date, bodyweight, policy, gymProfi
 
 export const isDone = (e) => e.logged.length >= e.sets;
 
+// The plan asked for myo-reps or partials after the last set, the last set
+// is in, and they haven't been logged or skipped yet.
+export const techniquePending = (e) => !!(e?.plan?.technique && !e.stopped && !e.techDone && e.logged.length && isDone(e));
+
+// Log the technique after the last set: reps per mini-set (myo-reps) or
+// partial reps, or skipped. Saved in the exercise's note (not as sets, so
+// short mini-sets never read as a weak set to the strength model).
+export function logTechnique(session, exIdx, { reps = [], skipped = false } = {}) {
+  const s = structuredClone(session);
+  const e = s.exercises[exIdx];
+  if (!e?.plan?.technique) return s;
+  const clean = reps.map((r) => Math.round(Number(r))).filter((r) => r > 0);
+  e.techDone = { kind: e.plan.technique, reps: skipped ? [] : clean, skipped: skipped || !clean.length, load: e.logged[e.logged.length - 1]?.load ?? null };
+  if (s.cur === exIdx) {
+    const partner = partnerOf(s, exIdx);
+    s.cur = partner != null && !isDone(s.exercises[partner]) ? partner : nextUndone(s, exIdx);
+  }
+  return s;
+}
+
+// "Myo-reps after the last set: 4+4+3" for the notes column.
+export function techniqueText(e) {
+  const t = e?.techDone;
+  if (!t) return "";
+  const name = t.kind === "myo-reps" ? "Myo-reps" : "Partials";
+  if (t.skipped) return `${name} skipped`;
+  return `${name} after the last set${t.load != null ? ` at ${t.load}` : ""}: ${t.reps.join("+")}`;
+}
+
 // The other half of an exercise's superset, if it has one.
 export function partnerOf(s, i) {
   const e = s.exercises[i];
@@ -226,6 +255,9 @@ export function logSet(session, exIdx, entry, now = null) {
       }
     }
   }
+  // A technique after the last set (myo-reps, partials): stay on this
+  // exercise so it can be logged before moving on.
+  if (techniquePending(e)) { s.cur = exIdx; return s; }
   // Supersets alternate: after a set of one, go to the other if it has sets left.
   const partner = partnerOf(s, exIdx);
   if (partner != null && !isDone(s.exercises[partner])) s.cur = partner;
@@ -281,7 +313,9 @@ export const anyLogged = (s) => s.exercises.some((e) => e.logged.length);
 export function exerciseNoteText(e) {
   const note = String(e.userNote ?? "").trim();
   const stop = e.stopped && e.logged.length ? `Stopped after ${e.logged.length} of ${e.stopped.of} sets` : "";
-  return stop && note ? `${stop}: ${note}` : stop || note;
+  const base = stop && note ? `${stop}: ${note}` : stop || note;
+  const tech = techniqueText(e);
+  return [tech, base].filter(Boolean).join(". ");
 }
 
 // The workout note, plus a line for any exercise stopped before its first

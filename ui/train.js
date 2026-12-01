@@ -6,12 +6,12 @@ import { GROWN } from "../engine/volume.js";
 import { switchSheet } from "./switch.js";
 import { askAbout } from "./coach.js";
 import { inReview, trialSummary } from "../data/trials.js";
-import { logSet, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, pastSessionsFor, partnerOf } from "./session.js";
+import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, pastSessionsFor, partnerOf } from "./session.js";
 import { resolveExercise } from "../engine/catalog.js";
 import { tempoText, workVerb, tempoFor } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
 import { esc, sheet, closeSheet, toast, buzz, fmtDate } from "./dom.js";
-import { startRest, primeAlerts } from "./rest.js";
+import { startRest, primeAlerts, hide as hideRest } from "./rest.js";
 import { warmupSets, warmMuscles } from "../engine/warmup.js";
 
 let chosenRir = null; // reps-in-reserve chip for the set on screen
@@ -186,10 +186,11 @@ function nowCard(s, e) {
     ${lastTimeRow(s, e)}
     ${reasonText ? `<button class="reason" id="why"><i class="ti ${icon}" aria-hidden="true"></i><span>${esc(reasonText)}</span></button>` : ""}
     ${technique}
+    ${techniquePending(e) ? techCard(e) : e.techDone && done ? `<button class="ex-note" id="tech-edit" aria-label="Change ${esc(techniqueText(e))}"><i class="ti ti-bolt" aria-hidden="true"></i><span>${esc(techniqueText(e))}</span></button>` : ""}
     ${done ? "" : sorenessAsk(s, e)}
     ${warmRows}
     <div class="sets">${rows}</div>
-    ${done ? afterAsk(s, e, s.cur) : ""}
+    ${done && !techniquePending(e) ? afterAsk(s, e, s.cur) : ""}
     ${e.stopped ? `<div class="label stopped"><i class="ti ti-hand-stop" aria-hidden="true"></i> ${e.logged.length ? `Stopped after ${e.logged.length} of ${e.stopped.of} sets` : "Skipped"}</div>` : ""}
     ${e.userNote ? `<button class="ex-note" id="note-btn" aria-label="Edit note"><i class="ti ti-note" aria-hidden="true"></i><span>${esc(e.userNote)}</span></button>` : ""}
     ${done ? `<div class="card-links">
@@ -208,6 +209,21 @@ function nowCard(s, e) {
       <button class="link" id="stop-btn"><i class="ti ti-hand-stop" aria-hidden="true"></i>${e.logged.length ? "End exercise here" : "Skip exercise"}</button>
     </div>`}
   </section>`;
+}
+
+// Logging the technique after the last set.
+function techCard(e) {
+  const myo = e.plan.technique === "myo-reps";
+  const n = myo ? 3 : 1;
+  const prev = e.techDraft ?? Array(n).fill(myo ? 4 : 6);
+  const inputs = Array.from({ length: n }, (_, i) => `<label class="tech-mini"><span>${myo ? `Mini-set ${i + 1}` : "Partial reps"}</span>
+      <span class="tech-step"><button class="icon-btn" data-tstep="${i}" data-d="-1" aria-label="Fewer">−</button><b class="num" data-tval="${i}">${prev[i] ?? 0}</b><button class="icon-btn" data-tstep="${i}" data-d="1" aria-label="More">+</button></span></label>`).join("");
+  return `<div class="tech-log" role="group" aria-label="${myo ? "Log myo-reps" : "Log partials"}">
+    <div class="label" style="margin-top:0"><i class="ti ti-bolt" aria-hidden="true"></i> ${myo ? `Myo-reps at ${fmt(e.logged[e.logged.length - 1]?.load)}: rest 15 s, then 3–5 reps, three times. Stop a mini-set when a rep slows down.` : "Long-length partials: half reps in the stretched half, right after the last set, until you can't."}</div>
+    <div class="tech-row">${inputs}</div>
+    <button class="primary" id="tech-log"><i class="ti ti-check" aria-hidden="true"></i>${myo ? "Log myo-reps" : "Log partials"}</button>
+    <div class="card-links"><span></span><button class="link" id="tech-skip"><i class="ti ti-player-skip-forward" aria-hidden="true"></i>Didn't do them</button></div>
+  </div>`;
 }
 
 // Warm-ups: shown until the first working set is logged. Tap to tick off;
@@ -399,6 +415,35 @@ function bind(root, s) {
   root.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => editSheet(Number(b.dataset.edit))));
   root.querySelector("#why")?.addEventListener("click", whySheet);
   root.querySelector("#tempo-btn")?.addEventListener("click", tempoSheet);
+  root.querySelectorAll("[data-tstep]").forEach((b) => b.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    const s = state.session, e = s.exercises[s.cur];
+    const myo = e.plan?.technique === "myo-reps";
+    const draft = [...(e.techDraft ?? Array(myo ? 3 : 1).fill(myo ? 4 : 6))];
+    const i = Number(b.dataset.tstep);
+    draft[i] = Math.max(0, Math.min(myo ? 10 : 30, (draft[i] ?? 0) + Number(b.dataset.d)));
+    e.techDraft = draft;
+    root.querySelector(`[data-tval="${i}"]`).textContent = draft[i];
+  }));
+  const techDone = (skipped) => {
+    const s = state.session, i = s.cur, e = s.exercises[i];
+    const myo = e.plan?.technique === "myo-reps";
+    const next = logTechnique(s, i, { reps: e.techDraft ?? Array(myo ? 3 : 1).fill(myo ? 4 : 6), skipped });
+    setSession(next, { undoable: true });
+    buzz(15);
+    toast(skipped ? "Skipped" : `${myo ? "Myo-reps" : "Partials"} logged`, { label: "Undo", fn: () => undo() });
+    if (sessionDone(next)) return;
+    startRest(e.ex, { next: nextUpText(next) });
+    if (e.ex && feedbackFor(next.date, { exerciseId: e.ex.id })?.joints == null) setTimeout(() => feedbackSheet(i), 350);
+  };
+  root.querySelector("#tech-log")?.addEventListener("click", () => techDone(false));
+  root.querySelector("#tech-skip")?.addEventListener("click", () => techDone(true));
+  root.querySelector("#tech-edit")?.addEventListener("click", () => {
+    const s = structuredClone(state.session), e = s.exercises[s.cur];
+    e.techDraft = e.techDone?.reps?.length ? e.techDone.reps : null;
+    e.techDone = null;
+    setSession(s);
+  });
   root.querySelector("#last-btn")?.addEventListener("click", lastTimeSheet);
   root.querySelector("#prev-ex")?.addEventListener("click", () => s.cur > 0 && setSession({ ...s, cur: s.cur - 1 }));
   root.querySelector("#next-ex")?.addEventListener("click", () => s.cur < s.exercises.length - 1 && setSession({ ...s, cur: s.cur + 1 }));
@@ -533,11 +578,17 @@ function commit(exIdx, entry) {
   const partner = partnerOf(next, exIdx);
   const partnerOpen = partner != null && !isDone(next.exercises[partner]);
   const seconds = partnerOpen ? (partner > exIdx ? 20 : 75) : (e.restSec ?? null);
-  if (!isDone(next.exercises[exIdx]) || !sessionDone(next)) startRest(ex, { next: nextUpText(next), seconds });
+  const tech = techniquePending(next.exercises[exIdx]);
+  // Myo-reps start 15 s after the last set; partials start right away.
+  if (tech) {
+    if (next.exercises[exIdx].plan.technique === "myo-reps") startRest(ex, { next: `${ex?.name ?? e.name} · myo-rep mini-set 1`, seconds: 15 });
+    else hideRest();
+  }
+  else if (!isDone(next.exercises[exIdx]) || !sessionDone(next)) startRest(ex, { next: nextUpText(next), seconds });
   const finished = isDone(next.exercises[exIdx]) && !isDone(e) && entry.index == null;
   const what = isDone(next.exercises[exIdx]) ? `${ex?.name ?? e.name} done` : `Set ${(entry.index ?? e.logged.length) + 1} logged`;
   toast(what, { label: "Undo", fn: () => { undo(); toast("Set removed"); } });
-  if (finished && ex && feedbackFor(next.date, { exerciseId: ex.id })?.joints == null) setTimeout(() => feedbackSheet(exIdx), 350);
+  if (finished && !tech && ex && feedbackFor(next.date, { exerciseId: ex.id })?.joints == null) setTimeout(() => feedbackSheet(exIdx), 350);
 }
 
 // What the rest alert says is next, e.g. "Lat pulldown · set 3: 140 × 10".

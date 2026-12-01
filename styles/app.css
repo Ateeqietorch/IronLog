@@ -294,3 +294,11 @@ body:not([data-tab="train"]) .app.resting { padding-bottom: calc(68px + env(safe
 .type-opt b { display: block; color: var(--silver); font-size: 16px; margin-bottom: 2px; }
 .type-opt[aria-pressed="true"] { border-color: var(--red-fill); background: var(--red-wash); }
 .type-opt .mut { display: block; margin-top: 4px; }
+
+/* Logging myo-reps / partials after the last set */
+.tech-log { margin-top: 12px; padding: 12px; border: 1px solid var(--red-fill); border-radius: var(--r-control); background: var(--red-wash); }
+.tech-row { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
+.tech-mini { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--silver-2); }
+.tech-step { display: flex; align-items: center; gap: 6px; }
+.tech-step b { min-width: 28px; text-align: center; font-size: 26px; color: var(--silver); }
+.tech-step .icon-btn { width: 40px; height: 40px; font-size: 20px; }
