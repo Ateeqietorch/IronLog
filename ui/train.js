@@ -30,6 +30,30 @@ function rirFor(bucket, planned) {
   if (bucket === "close") return planned >= 1 && planned <= 2 ? planned : planned < 1 ? 1 : 2;
   return planned >= 3 ? planned : 3;
 }
+// Rep-target mode (default; Settings → "Rate reps left after each set" turns
+// the effort buttons back on). No self-rating: hit the target and stop; the
+// last set of each exercise (and any test set) goes for as many reps as you
+// can with good form, which is an honest reading without guessing reps left.
+export const rateEffort = () => !!state.settings?.rateEffort;
+// Sets where you go as far as you can: the last working set and test sets,
+// but not in a deload or an easy week (4+ reps left planned).
+export function amrapSet(e, si) {
+  const p = e?.plan?.sets?.[si];
+  if (!p || (p.rir ?? 2) >= 3) return false;
+  return !!p.test || si === e.sets - 1;
+}
+// Reps left, worked out from what you did instead of asked. As far as you
+// could: 0 on isolation, 1 on compounds (stop before form breaks). Fell
+// short of the target: you ran out, so 0. Hit it: the plan's number.
+export function inferRir(e, si, reps) {
+  const p = e?.plan?.sets?.[si];
+  const planned = p?.rir ?? e?.plan?.reason?.rir ?? 2;
+  const n = typeof reps === "object" ? Math.min(reps.L, reps.R) : Number(reps);
+  if (amrapSet(e, si)) return e.ex?.kClass === "isolation" ? 0 : 1;
+  if (p && n < p.reps) return 0;
+  return planned;
+}
+
 const effortChips = (attr, rir) => EFFORT.map((b) => `<button class="chip effort" data-${attr}="${b.id}" aria-pressed="${bucketOf(rir) === b.id}" aria-label="${b.label}: ${b.hint}">${b.label}</button>`).join("");
 let chosenFor = "";
 
@@ -151,18 +175,24 @@ function nowCard(s, e) {
 
   const rows = Array.from({ length: e.sets }, (_, i) => {
     const l = e.logged.find((x) => x.index === i);
-    if (l) return `<button class="set done" data-edit="${i}"><i class="ti ti-circle-check" aria-hidden="true"></i><span>${fmt(l.load)} × ${repsText(l.reps)}</span><span class="right">${l.rir} left</span></button>`;
+    if (l) return `<button class="set done" data-edit="${i}"><i class="ti ti-circle-check" aria-hidden="true"></i><span>${fmt(l.load)} × ${repsText(l.reps)}</span><span class="right">${rateEffort() ? `${l.rir} left` : ""}</span></button>`;
     const p = e.plan?.sets?.[i];
     const txt = p ? `${fmt(p.load)} × ${p.reps}` : "—";
-    if (i === e.logged.length) return `<div class="set now${p?.adjusted ? " adjusted" : ""}"><i class="ti ti-player-play" aria-hidden="true"></i><span>${txt}</span><span class="right">${p?.test ? "Test · 1 left" : "Now"}</span></div>`;
-    return `<div class="set todo${p?.adjusted ? " adjusted" : ""}"><i class="ti ti-circle" aria-hidden="true"></i><span>${txt}</span><span class="right">${p?.test ? "test set" : i === e.sets - 1 ? "more is fine" : ""}</span></div>`;
+    if (i === e.logged.length) return `<div class="set now${p?.adjusted ? " adjusted" : ""}"><i class="ti ti-player-play" aria-hidden="true"></i><span>${txt}</span><span class="right">${!rateEffort() && amrapSet(e, i) ? "Now · max reps" : p?.test ? "Test · 1 left" : "Now"}</span></div>`;
+    return `<div class="set todo${p?.adjusted ? " adjusted" : ""}"><i class="ti ti-circle" aria-hidden="true"></i><span>${txt}</span><span class="right">${!rateEffort() && amrapSet(e, i) ? "max reps" : p?.test ? "test set" : i === e.sets - 1 ? "more is fine" : ""}</span></div>`;
   }).join("");
 
   const warmRows = warmupRows(s, e, t, done || manualFirst);
 
   // "4+" covers any plan of 4 or more reps in reserve (deloads, first session back).
   const chips = effortChips("rir", chosenRir);
-  const btnLabel = manualFirst ? `Enter set 1` : chosenRir === plannedRir ? "Done as planned" : `Log set ${si + 1}`;
+  const repsMode = !rateEffort();
+  const amrap = repsMode && amrapSet(e, si);
+  const btnLabel = manualFirst ? `Enter set 1` : repsMode ? (amrap ? "Log my reps" : `Done: ${t.reps} reps`) : chosenRir === plannedRir ? "Done as planned" : `Log set ${si + 1}`;
+  const effortBlock = repsMode
+    ? `<div class="label">${amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop. Got fewer? Tap “Fewer reps”.`}</div>`
+    : `<div class="label">How close to failure? <span class="mut">(rate right after the last rep)</span></div>
+    <div class="chips" role="group" aria-label="How close to failure">${chips}</div>`;
 
   return `
   <section class="card" aria-label="Current exercise">
@@ -179,7 +209,7 @@ function nowCard(s, e) {
     </div>
     ${done ? "" : `
     <div class="hero${String(fmt(t.load)).length > 3 ? " small" : ""}" aria-label="${fmt(t.load)} ${unitsFor(e.ex)}, ${t.reps} reps">
-      <span class="load">${manualFirst ? "—" : fmt(t.load)}</span><span class="x">×</span><span class="reps">${manualFirst ? "?" : t.reps}</span>
+      <span class="load">${manualFirst ? "—" : fmt(t.load)}</span><span class="x">×</span><span class="reps">${manualFirst ? "?" : `${t.reps}${!rateEffort() && amrapSet(e, si) ? "+" : ""}`}</span>
     </div>
     <div class="units"><span style="min-width:120px">${unitsFor(e.ex)}</span><span>reps</span></div>`}
     ${tempoChip}
@@ -197,11 +227,10 @@ function nowCard(s, e) {
       <button class="link" id="note-btn2"><i class="ti ti-note" aria-hidden="true"></i>${e.userNote ? "Edit note" : "Add note"}</button>
       ${e.stopped ? `<button class="link" id="resume-btn"><i class="ti ti-player-play" aria-hidden="true"></i>Resume</button>` : "<span></span>"}
     </div>` : `
-    <div class="label">How close to failure? <span class="mut">(rate right after the last rep)</span></div>
-    <div class="chips" role="group" aria-label="How close to failure">${chips}</div>
+    ${effortBlock}
     <button class="primary" id="log-btn"><i class="ti ti-check" aria-hidden="true"></i>${btnLabel}</button>
     <div class="card-links">
-      ${manualFirst ? "<span></span>" : `<button class="link" id="edit-btn"><i class="ti ti-pencil" aria-hidden="true"></i>Edit set</button>`}
+      ${manualFirst ? "<span></span>" : `<button class="link" id="edit-btn"><i class="ti ti-pencil" aria-hidden="true"></i>${repsMode && !amrap ? "Fewer reps" : "Edit set"}</button>`}
       <button class="link" id="switch-btn"><i class="ti ti-arrows-exchange" aria-hidden="true"></i>Switch exercise</button>
     </div>
     <div class="card-links">
@@ -454,6 +483,12 @@ function bind(root, s) {
     const e = s.exercises[s.cur];
     if (!e.plan && e.logged.length === 0) return editSheet(null);
     const t = target(e);
+    if (!rateEffort()) {
+      // Max-reps sets need the actual count.
+      if (amrapSet(e, e.logged.length)) return editSheet(null);
+      const reps = e.ex?.unilateral ? { L: t.reps, R: t.reps } : t.reps;
+      return commit(s.cur, { load: t.load, reps, rir: inferRir(e, e.logged.length, reps) });
+    }
     commit(s.cur, { load: t.load, reps: e.ex?.unilateral ? { L: t.reps, R: t.reps } : t.reps, rir: chosenRir });
   });
   root.querySelector("#finish-btn")?.addEventListener("click", async (ev) => {
@@ -660,8 +695,8 @@ function editSheet(index) {
   const html = `<h2>${editing ? "Fix" : "Log"} set ${setNo}</h2><div class="sub">${esc(e.ex?.name ?? e.name)} · ${unitsFor(e.ex)}</div>
     ${stepper("ed-load", "Load", fmt(load))}
     ${uni ? stepper("ed-L", "Left reps", reps.L) + stepper("ed-R", "Right reps", reps.R) : stepper("ed-reps", "Reps", reps)}
-    <div class="label">How close to failure?</div>
-    <div class="chips">${effortChips("erir", rir)}</div>
+    ${rateEffort() ? `<div class="label">How close to failure?</div>
+    <div class="chips">${effortChips("erir", rir)}</div>` : amrapSet(e, setNo - 1) ? `<div class="label mut">As many reps as you got with good form.</div>` : ""}
     <button class="primary" id="ed-save"><i class="ti ti-check" aria-hidden="true"></i>${editing ? "Save set" : `Log set ${setNo}`}</button>`;
   const el = sheet(html);
   const num = (id) => el.querySelector("#" + id);
@@ -681,6 +716,7 @@ function editSheet(index) {
     const entryReps = uni ? { L: Number(num("ed-L").value), R: Number(num("ed-R").value) } : Number(num("ed-reps").value);
     if (uni ? !(entryReps.L >= 0 && entryReps.R >= 0) : !(entryReps >= 0)) return toast("Enter reps");
     closeSheet();
+    if (!rateEffort()) rir = inferRir(e, setNo - 1, entryReps);
     commit(s.cur, { index: editing?.index, load, reps: entryReps, rir });
   });
 }

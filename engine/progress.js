@@ -304,7 +304,7 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     return result("intensify", setsOut, `No progress for ${stalls} sessions, so same plan plus ${technique === "myo-reps" ? "myo-reps after the last set (rest 15 s, 3–5 reps, repeat 3×)" : "long-length partials after the last set (half reps in the stretched half until failure)"}: ${fmt(setsOut)}.`, { technique });
   }
   const why = uneven
-    ? `Set ${last.sets.indexOf(top) + 1} last time (${top.load}×${top.reps}) showed more than set 1 (${firstTop.load}×${firstTop.reps}), so set 1 wasn't really near failure. Today goes by your best set, and later sets never ask for more than earlier ones`
+    ? `Set ${last.sets.indexOf(top) + 1} last time (${top.load}×${top.reps}) showed more strength than set 1 (${firstTop.load}×${firstTop.reps}) did, so today goes by that set`
     : shift <= -1
     ? `Last time you had ${top.rir} left; today's target is ${r} left, so fewer reps at the same weight, plus one for progress`
     : shift >= 1 ? `Last time looked easier than today's target (${top.rir} left vs ${r}), so more reps` : "One more rep than last time";

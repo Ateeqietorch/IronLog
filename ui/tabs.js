@@ -244,6 +244,7 @@ export function settingsSheet() {
   const el = sheet(`<h2>Settings</h2>
     <div class="label" style="margin-top:12px">When you get stronger, progress by</div>
     <div class="seg">${seg("reps-first", "More reps")}${seg("balanced", "Balanced")}${seg("load-first", "More weight")}</div>
+    <div class="toggle-row"><span>Rate reps left after each set<br><span class="mut" style="font-size:12px">Off: just hit the rep target, and the last set of each exercise goes for max reps</span></span><input type="checkbox" id="set-effort" ${s.rateEffort ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--red-fill);flex:none" /></div>
     <div class="toggle-row"><span>Vibrate on set and rest end</span><input type="checkbox" id="set-haptics" ${s.haptics ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--red-fill)" /></div>
     <button class="list-btn" id="rest-alerts"><span>Rest timer alerts</span><span class="mut">${esc(alertSummary(s))} <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
     <button class="list-btn" id="new-block"><span>Start a new training block</span><span class="mut">${state.meso?.start ? `current started ${esc(fmtDate(state.meso.start))}` : ""}</span></button>
@@ -254,6 +255,7 @@ export function settingsSheet() {
     toast("Applies from your next workout");
   }));
   el.querySelector("#rest-alerts").addEventListener("click", restAlertsSheet);
+  el.querySelector("#set-effort").addEventListener("change", (ev) => { setSettings({ rateEffort: ev.target.checked }); toast(ev.target.checked ? "Reps-left buttons are back" : "Rep targets only"); });
   el.querySelector("#set-haptics").addEventListener("change", (ev) => { setSettings({ haptics: ev.target.checked }); setHaptics(ev.target.checked); });
   el.querySelector("#new-block").addEventListener("click", () => { if (confirm("Start a new 5-week block from today? Week 1 begins with 3 reps in the tank.")) { newBlock(); toast("New block started"); } });
 }
