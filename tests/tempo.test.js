@@ -79,5 +79,14 @@ test("a catalog tempo beats the pattern default", () => {
 });
 
 test("plain-words explanation", () => {
-  assert.equal(tempoFor(ex("barbell-bench-press"), "tempo").text, "3 s down, 1 s pause in the stretch, up with intent.");
+  assert.equal(tempoFor(ex("barbell-bench-press"), "tempo").text, "3 s back to the stretch, 1 s pause there, press with intent.");
+});
+
+test("phase words fit the exercise's direction", () => {
+  const curl = { id: "c", name: "Seated leg curl", pattern: "knee-flexion", equipment: "machine-stack", stability: "high", contributions: { hamstrings: 1 } };
+  assert.equal(tempoFor(curl, "volume").text, "2 s back to the stretch, 1 s pause there, curl with intent.");
+  const pd = { id: "p", name: "Lat pulldown", pattern: "vertical-pull", equipment: "cable", stability: "medium", contributions: { lats: 1 } };
+  assert.doesNotMatch(tempoFor(pd, "tempo").text, /down|\bup\b/);
+  const push = { id: "t", name: "Rope pushdown", pattern: "elbow-extension", equipment: "cable", stability: "medium", contributions: { triceps: 1 } };
+  assert.equal(tempoFor(push, "volume").text, "2 s to return, no pause, push down with intent, hold 1 s squeezed.");
 });

@@ -116,13 +116,29 @@ export function tempoFor(ex, typeId = "volume", { constraints = [], technique = 
   return out;
 }
 
-// "3 s down, 1 s pause at the bottom, up with intent, 1 s squeeze at the top."
-export function tempoText({ ecc, pause, con, top }) {
-  const parts = [`${ecc} s down`];
-  if (pause) parts.push(`${pause} s pause in the stretch`);
-  else parts.push("no pause at the bottom");
-  parts.push(con <= 1 ? "up with intent" : `${con} s up`);
-  if (top) parts.push(`${top} s squeeze at the top`);
+// The words for each phase. "Down" and "up" are wrong for half the
+// exercises (a pulldown's work phase goes down, a leg curl's return goes
+// forward), so each pattern names its own work phase and the rest are
+// direction-free: return (to the stretch), pause, work, hold.
+const VERBS = {
+  "press-barbell": "press", "press-stable": "press", "fly-stable": "squeeze together", "fly-dumbbell": "squeeze together",
+  "vertical-press": "press", "lateral-raise": "raise", "lateral-raise-behind": "raise", "rear-delt": "pull back",
+  "horizontal-row": "row", "vertical-pull": "pull", pullover: "pull", "curl-stretch": "curl", "curl-standing": "curl",
+  "triceps-overhead": "extend", "triceps-pushdown": "push down", "squat-machine": "stand up", "squat-free": "stand up",
+  "leg-press": "press", "hip-hinge": "stand up", "knee-extension": "extend", "knee-flexion": "curl",
+  "hip-extension": "drive up", "calf-raise": "rise", "hip-abduction": "push out", "hip-adduction": "squeeze in",
+  shrug: "shrug", trunk: "crunch",
+};
+export const workVerb = (key) => VERBS[key] ?? "lift";
+
+// "3 s back to the stretch, 1 s pause there, curl with intent."
+export function tempoText({ ecc, pause, con, top, key }) {
+  const verb = workVerb(key);
+  const parts = [pause ? `${ecc} s back to the stretch` : `${ecc} s to return`];
+  if (pause) parts.push(`${pause} s pause there`);
+  else parts.push("no pause");
+  parts.push(con <= 1 ? `${verb} with intent` : `${verb} over ${con} s`);
+  if (top) parts.push(`hold ${top} s squeezed`);
   const s = parts.join(", ");
   return s[0].toUpperCase() + s.slice(1) + ".";
 }

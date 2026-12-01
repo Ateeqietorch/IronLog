@@ -8,6 +8,7 @@ import { askAbout } from "./coach.js";
 import { inReview, trialSummary } from "../data/trials.js";
 import { logSet, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, pastSessionsFor, partnerOf } from "./session.js";
 import { resolveExercise } from "../engine/catalog.js";
+import { tempoText, workVerb } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
 import { esc, sheet, closeSheet, toast, buzz, fmtDate } from "./dom.js";
 import { startRest, primeAlerts } from "./rest.js";
@@ -140,7 +141,10 @@ function nowCard(s, e) {
   const partner = partnerOf(s, s.cur);
   const technique = e.plan?.technique && !done ? `<div class="technique"><i class="ti ti-bolt" aria-hidden="true"></i>${e.plan.technique === "myo-reps" ? "After the last set: myo-reps. Rest 15 s, do 3–5 reps, repeat 3 times." : "After the last set: long-length partials. Keep going with half reps in the stretched half until you can't."}</div>` : "";
   // Tempo chip: lower – pause in the stretch – lift – pause at the top.
-  const tempoChip = e.tempo && !done ? `<button class="tempo-chip" id="tempo-btn" aria-label="Tempo ${esc(e.tempo.code)}: ${esc(e.tempo.text)}"><i class="ti ti-metronome" aria-hidden="true"></i><b class="num">${esc(e.tempo.code)}</b><span>${esc(e.tempo.text)}</span></button>` : "";
+  // Text is rebuilt from the numbers so a workout planned before a wording
+  // fix shows the new words too.
+  const tTxt = e.tempo ? tempoText(e.tempo) : "";
+  const tempoChip = e.tempo && !done ? `<button class="tempo-chip" id="tempo-btn" aria-label="Tempo ${esc(e.tempo.code)}: ${esc(tTxt)}"><i class="ti ti-metronome" aria-hidden="true"></i><b class="num">${esc(e.tempo.code)}</b><span>${esc(tTxt)}</span></button>` : "";
 
   const rows = Array.from({ length: e.sets }, (_, i) => {
     const l = e.logged.find((x) => x.index === i);
@@ -636,10 +640,10 @@ function tempoSheet() {
   const [a, b, c, d] = t.code.split("-");
   const cell = (n, label) => `<div class="tempo-cell"><b class="num">${n}</b><span>${label}</span></div>`;
   sheet(`<h2>Tempo ${esc(t.code)}</h2>
-    <div class="tempo-grid">${cell(a, "down")}${cell(b, "pause in stretch")}${cell(c === "1" ? "1" : c, "up, with intent")}${cell(d, "hold at top")}</div>
-    <p class="review-txt">${esc(t.text)}</p>
+    <div class="tempo-grid">${cell(a, "return to the stretch")}${cell(b, "pause in the stretch")}${cell(c, `${workVerb(t.key)}, with intent`)}${cell(d, "hold squeezed")}</div>
+    <p class="review-txt">${esc(tempoText(t))}${e.plan?.technique ? " Myo-rep and partial reps after the last set use a normal pace." : ""}</p>
     <p class="review-txt">${esc(t.why)}</p>
     ${t.changed?.length ? `<p class="review-txt mut">Adjusted: ${esc(t.changed.join("; "))}.</p>` : ""}
-    <p class="review-txt mut">${t.mode === "block" ? "Tempo block: weights are compared only with sets at this same tempo, so lighter numbers here aren't a step back." : "Reps slowing down as you tire is fine. Keep the lowering controlled and the pause real; no bouncing."}</p>
+    <p class="review-txt mut">${t.mode === "block" ? "Tempo block: weights are compared only with sets at this same tempo, so lighter numbers here aren't a step back." : "Reps slowing down as you tire is fine. Keep the return controlled and the pause real; no bouncing."}</p>
     <button class="primary" id="tempo-ok"><i class="ti ti-check" aria-hidden="true"></i>Got it</button>`).querySelector("#tempo-ok").addEventListener("click", closeSheet);
 }
