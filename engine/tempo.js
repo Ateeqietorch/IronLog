@@ -97,6 +97,16 @@ export function tempoFor(ex, typeId = "volume", { constraints = [], technique = 
   let [ecc, pause, con, top] = base;
   const changed = [];
   let why = why0;
+  // Normal blocks (Volume, Metabolic, Strength base) don't add a stretch
+  // pause: your weights were set from sets done without one, a pause would
+  // make them feel heavier and read as lost strength, and pausing doesn't
+  // grow more at normal tempos. Calf raises keep theirs (the bounce is the
+  // problem there, and it's how they were already coached). Pauses belong to
+  // Tempo and Stretch blocks, where history is kept separate.
+  if (mode === "standard" && key !== "calf-raise" && !parse(over?.standard) && pause > 0) {
+    pause = 0;
+    why = "Controlled on the way back, no bounce, no pause: the weights are planned for reps done this way. Stretch pauses are for Tempo and Stretch blocks, which track their own weights.";
+  }
   if (mode === "stretch" && stretchOk) {
     const want = STABLE.has(ex.equipment) ? 2 : 1;
     if (pause < want) { pause = want; why = `Stretch block: ${want} s pause where the muscle is longest. ${why0}`; }

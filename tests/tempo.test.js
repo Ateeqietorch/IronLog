@@ -84,9 +84,18 @@ test("plain-words explanation", () => {
 
 test("phase words fit the exercise's direction", () => {
   const curl = { id: "c", name: "Seated leg curl", pattern: "knee-flexion", equipment: "machine-stack", stability: "high", contributions: { hamstrings: 1 } };
-  assert.equal(tempoFor(curl, "volume").text, "2 s back to the stretch, 1 s pause there, curl with intent.");
+  assert.equal(tempoFor(curl, "tempo").text, "3 s back to the stretch, 2 s pause there, curl with intent.");
+  assert.equal(tempoFor(curl, "volume").text, "2 s to return, no pause, curl with intent.");
   const pd = { id: "p", name: "Lat pulldown", pattern: "vertical-pull", equipment: "cable", stability: "medium", contributions: { lats: 1 } };
   assert.doesNotMatch(tempoFor(pd, "tempo").text, /down|\bup\b/);
   const push = { id: "t", name: "Rope pushdown", pattern: "elbow-extension", equipment: "cable", stability: "medium", contributions: { triceps: 1 } };
   assert.equal(tempoFor(push, "volume").text, "2 s to return, no pause, push down with intent, hold 1 s squeezed.");
+});
+
+test("normal blocks add no stretch pause (weights are planned without one), except calf raises", () => {
+  for (const e of CURATED) for (const t of ["volume", "metabolic", "strength"]) {
+    const r = tempoFor(e, t);
+    if (e.pattern === "calf-raise") assert.ok(r.pause >= 1);
+    else assert.equal(r.pause, 0, `${e.id} ${t} ${r.code}`);
+  }
 });

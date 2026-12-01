@@ -8,7 +8,7 @@ import { askAbout } from "./coach.js";
 import { inReview, trialSummary } from "../data/trials.js";
 import { logSet, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, pastSessionsFor, partnerOf } from "./session.js";
 import { resolveExercise } from "../engine/catalog.js";
-import { tempoText, workVerb } from "../engine/tempo.js";
+import { tempoText, workVerb, tempoFor } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
 import { esc, sheet, closeSheet, toast, buzz, fmtDate } from "./dom.js";
 import { startRest, primeAlerts } from "./rest.js";
@@ -143,6 +143,9 @@ function nowCard(s, e) {
   // Tempo chip: lower – pause in the stretch – lift – pause at the top.
   // Text is rebuilt from the numbers so a workout planned before a wording
   // fix shows the new words too.
+  // Recomputed from the current rules too, so a fix applies to a workout
+  // that's already open.
+  if (e.tempo && e.ex) e.tempo = tempoFor(e.ex, s.block?.type ?? "volume", { constraints: (state.constraints ?? []).filter((c) => !c.removed) }) ?? e.tempo;
   const tTxt = e.tempo ? tempoText(e.tempo) : "";
   const tempoChip = e.tempo && !done ? `<button class="tempo-chip" id="tempo-btn" aria-label="Tempo ${esc(e.tempo.code)}: ${esc(tTxt)}"><i class="ti ti-metronome" aria-hidden="true"></i><b class="num">${esc(e.tempo.code)}</b><span>${esc(tTxt)}</span></button>` : "";
 
