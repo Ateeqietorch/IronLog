@@ -190,7 +190,7 @@ function nowCard(s, e) {
   const amrap = repsMode && amrapSet(e, si);
   const btnLabel = manualFirst ? `Enter set 1` : repsMode ? (amrap ? "Log my reps" : `Done: ${t.reps} reps`) : chosenRir === plannedRir ? "Done as planned" : `Log set ${si + 1}`;
   const effortBlock = repsMode
-    ? `<div class="label">${amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop. Got fewer? Tap “Fewer reps”.`}</div>`
+    ? `<div class="label">${amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop. Got a different number? Tap “Edit”.`}</div>`
     : `<div class="label">How close to failure? <span class="mut">(rate right after the last rep)</span></div>
     <div class="chips" role="group" aria-label="How close to failure">${chips}</div>`;
 
@@ -230,7 +230,7 @@ function nowCard(s, e) {
     ${effortBlock}
     <button class="primary" id="log-btn"><i class="ti ti-check" aria-hidden="true"></i>${btnLabel}</button>
     <div class="card-links">
-      ${manualFirst ? "<span></span>" : `<button class="link" id="edit-btn"><i class="ti ti-pencil" aria-hidden="true"></i>${repsMode && !amrap ? "Fewer reps" : "Edit set"}</button>`}
+      ${manualFirst ? "<span></span>" : `<button class="link" id="edit-btn"><i class="ti ti-pencil" aria-hidden="true"></i>Edit</button>`}
       <button class="link" id="switch-btn"><i class="ti ti-arrows-exchange" aria-hidden="true"></i>Switch exercise</button>
     </div>
     <div class="card-links">
