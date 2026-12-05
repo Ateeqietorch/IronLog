@@ -82,6 +82,8 @@ input { font: inherit; color: inherit; }
 .set.warm { background: none; border: 1px dashed var(--steel); color: var(--steel); min-height: 36px; font-size: 14px; }
 .set.warm.done { border-style: solid; opacity: 0.6; }
 .set.warm.done .ti { color: var(--done); }
+.set.add { background: none; border: 1px dashed var(--steel); color: var(--silver-2, var(--steel)); min-height: 40px; }
+.set.add .right { color: var(--steel); text-decoration: underline; padding: 8px 0 8px 12px; }
 .label { font-size: 13px; color: var(--steel); margin: 10px 0 6px; }
 .chips { display: flex; gap: 6px; }
 .chip { flex: 1; height: 40px; min-width: 44px; border-radius: var(--r-control); border: 1px solid var(--seam); background: var(--plate); font-weight: 500; display: flex; align-items: center; justify-content: center; }

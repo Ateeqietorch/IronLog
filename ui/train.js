@@ -6,7 +6,7 @@ import { GROWN } from "../engine/volume.js";
 import { switchSheet } from "./switch.js";
 import { askAbout } from "./coach.js";
 import { inReview, trialSummary } from "../data/trials.js";
-import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, pastSessionsFor, partnerOf } from "./session.js";
+import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, addSet, removeSet, pastSessionsFor, partnerOf } from "./session.js";
 import { resolveExercise } from "../engine/catalog.js";
 import { tempoText, workVerb, tempoFor } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
@@ -219,7 +219,7 @@ function nowCard(s, e) {
     ${techniquePending(e) ? techCard(e) : e.techDone && done ? `<button class="ex-note" id="tech-edit" aria-label="Change ${esc(techniqueText(e))}"><i class="ti ti-bolt" aria-hidden="true"></i><span>${esc(techniqueText(e))}</span></button>` : ""}
     ${done ? "" : sorenessAsk(s, e)}
     ${warmRows}
-    <div class="sets">${rows}</div>
+    <div class="sets">${rows}<button class="set add" id="add-set"><i class="ti ti-plus" aria-hidden="true"></i><span>Add a set</span>${!done && e.sets > Math.max(1, e.logged.length) ? `<span class="right" id="drop-set" role="button" aria-label="Remove the last planned set">remove one</span>` : ""}</button></div>
     ${done && !techniquePending(e) ? afterAsk(s, e, s.cur) : ""}
     ${e.stopped ? `<div class="label stopped"><i class="ti ti-hand-stop" aria-hidden="true"></i> ${e.logged.length ? `Stopped after ${e.logged.length} of ${e.stopped.of} sets` : "Skipped"}</div>` : ""}
     ${e.userNote ? `<button class="ex-note" id="note-btn" aria-label="Edit note"><i class="ti ti-note" aria-hidden="true"></i><span>${esc(e.userNote)}</span></button>` : ""}
@@ -477,6 +477,17 @@ function bind(root, s) {
   root.querySelector("#prev-ex")?.addEventListener("click", () => s.cur > 0 && setSession({ ...s, cur: s.cur - 1 }));
   root.querySelector("#next-ex")?.addEventListener("click", () => s.cur < s.exercises.length - 1 && setSession({ ...s, cur: s.cur + 1 }));
   root.querySelector("#edit-btn")?.addEventListener("click", () => editSheet(null));
+  root.querySelector("#add-set")?.addEventListener("click", (ev) => {
+    if (ev.target.closest("#drop-set")) {
+      setSession(removeSet(state.session, s.cur), { undoable: true });
+      buzz(10);
+      return toast("One set fewer", { label: "Undo", fn: () => undo() });
+    }
+    const next = addSet(state.session, s.cur);
+    setSession(next, { undoable: true });
+    buzz(10);
+    toast(`Set ${next.exercises[s.cur].sets} added`, { label: "Undo", fn: () => undo() });
+  });
   root.querySelector("#switch-btn")?.addEventListener("click", () => switchSheet(s.cur));
   bindReviews(root);
   root.querySelector("#log-btn")?.addEventListener("click", () => {
@@ -697,7 +708,8 @@ function editSheet(index) {
     ${uni ? stepper("ed-L", "Left reps", reps.L) + stepper("ed-R", "Right reps", reps.R) : stepper("ed-reps", "Reps", reps)}
     ${rateEffort() ? `<div class="label">How close to failure?</div>
     <div class="chips">${effortChips("erir", rir)}</div>` : amrapSet(e, setNo - 1) ? `<div class="label mut">As many reps as you got with good form.</div>` : ""}
-    <button class="primary" id="ed-save"><i class="ti ti-check" aria-hidden="true"></i>${editing ? "Save set" : `Log set ${setNo}`}</button>`;
+    <button class="primary" id="ed-save"><i class="ti ti-check" aria-hidden="true"></i>${editing ? "Save set" : `Log set ${setNo}`}</button>
+    ${editing ? `<div class="card-links"><span></span><button class="link" id="ed-del"><i class="ti ti-trash" aria-hidden="true"></i>Delete this set</button></div>` : ""}`;
   const el = sheet(html);
   const num = (id) => el.querySelector("#" + id);
   el.querySelectorAll("[data-inc],[data-dec]").forEach((b) => b.addEventListener("click", () => {
@@ -710,6 +722,11 @@ function editSheet(index) {
     rir = rirFor(b.dataset.erir, editing ? editing.rir : target(e).rir ?? 2);
     el.querySelectorAll("[data-erir]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.erir === bucketOf(rir))));
   }));
+  el.querySelector("#ed-del")?.addEventListener("click", () => {
+    closeSheet();
+    setSession(removeSet(state.session, s.cur, editing.index), { undoable: true });
+    toast(`Set ${setNo} deleted`, { label: "Undo", fn: () => undo() });
+  });
   el.querySelector("#ed-save").addEventListener("click", () => {
     load = Number(num("ed-load").value);
     if (!(load >= 0)) return toast("Enter a load");

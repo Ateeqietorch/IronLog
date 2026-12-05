@@ -352,6 +352,52 @@ export function resumeExercise(session, exIdx) {
   return s;
 }
 
+// One more set than planned, right from the Train screen. The new set copies
+// the last one (planned or done) and becomes the last set, so in rep-target
+// mode it's the max-reps one. Works on a finished or stopped exercise too.
+export function addSet(session, exIdx) {
+  const s = structuredClone(session);
+  const e = s.exercises[exIdx];
+  if (!e) return s;
+  if (e.stopped) { e.sets = e.logged.length; delete e.stopped; }
+  const at = e.sets;
+  if (e.plan?.sets) {
+    const lastPlan = e.plan.sets[e.plan.sets.length - 1];
+    const lastDone = e.logged[e.logged.length - 1];
+    const src = lastDone && (!lastPlan || lastDone.index >= lastPlan.index)
+      ? { load: lastDone.load, reps: repsMin(lastDone.reps), rir: lastDone.plannedRir ?? lastDone.rir ?? lastPlan?.rir ?? 2 }
+      : lastPlan;
+    const sets = e.plan.sets.filter((x) => x.index < at).map(({ last: _l, ...x }) => ({ ...x, last: false }));
+    sets.push({ index: at, load: src?.load ?? null, reps: src?.reps ?? e.slot?.repRange?.[1] ?? 10, rir: src?.rir ?? 2, last: true, added: true });
+    e.plan = { ...e.plan, sets };
+  }
+  e.sets = at + 1;
+  e.slot = { ...e.slot, sets: e.sets };
+  s.cur = exIdx;
+  return s;
+}
+
+// Take a set out: a logged one (later sets move up a number) or, if it
+// hasn't been done, one planned set off the end. Never below one set.
+export function removeSet(session, exIdx, index = null) {
+  const s = structuredClone(session);
+  const e = s.exercises[exIdx];
+  if (!e) return s;
+  const logged = index != null && e.logged.some((l) => l.index === index);
+  if (!logged && e.sets <= Math.max(1, e.logged.length)) return s;
+  const drop = logged ? index : e.sets - 1;
+  e.logged = e.logged.filter((l) => l.index !== drop).map((l) => (l.index > drop ? { ...l, index: l.index - 1 } : l));
+  if (e.plan?.sets) {
+    const sets = e.plan.sets.filter((x) => x.index !== drop).map((x) => (x.index > drop ? { ...x, index: x.index - 1 } : x));
+    if (sets.length) sets.forEach((x, i) => { x.last = i === sets.length - 1; });
+    e.plan = { ...e.plan, sets };
+  }
+  e.sets = Math.max(1, e.sets - 1, e.logged.length);
+  if (e.stopped) e.sets = e.logged.length;
+  e.slot = { ...e.slot, sets: e.sets };
+  return s;
+}
+
 export function setExerciseNote(session, exIdx, note) {
   const s = structuredClone(session);
   if (s.exercises[exIdx]) s.exercises[exIdx].userNote = String(note ?? "").trim();
