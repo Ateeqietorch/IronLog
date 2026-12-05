@@ -6,7 +6,7 @@ import { GROWN } from "../engine/volume.js";
 import { switchSheet } from "./switch.js";
 import { askAbout } from "./coach.js";
 import { inReview, trialSummary } from "../data/trials.js";
-import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, addSet, removeSet, pastSessionsFor, partnerOf } from "./session.js";
+import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, addSet, removeSet, noteSetsPending, logFromNote, pastSessionsFor, partnerOf } from "./session.js";
 import { resolveExercise } from "../engine/catalog.js";
 import { tempoText, workVerb, tempoFor } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
@@ -223,6 +223,7 @@ function nowCard(s, e) {
     ${done && !techniquePending(e) ? afterAsk(s, e, s.cur) : ""}
     ${e.stopped ? `<div class="label stopped"><i class="ti ti-hand-stop" aria-hidden="true"></i> ${e.logged.length ? `Stopped after ${e.logged.length} of ${e.stopped.of} sets` : "Skipped"}</div>` : ""}
     ${e.userNote ? `<button class="ex-note" id="note-btn" aria-label="Edit note"><i class="ti ti-note" aria-hidden="true"></i><span>${esc(e.userNote)}</span></button>` : ""}
+    ${noteSetsPending(e) ? `<button class="secondary note-log" id="note-log"><i class="ti ti-list-check" aria-hidden="true"></i>Log ${noteSetsPending(e).length} ${noteSetsPending(e).length === 1 ? "set" : "sets"} from this note</button>` : ""}
     ${done ? `<div class="card-links">
       <button class="link" id="note-btn2"><i class="ti ti-note" aria-hidden="true"></i>${e.userNote ? "Edit note" : "Add note"}</button>
       ${e.stopped ? `<button class="link" id="resume-btn"><i class="ti ti-player-play" aria-hidden="true"></i>Resume</button>` : "<span></span>"}
@@ -509,6 +510,7 @@ function bind(root, s) {
   });
   root.querySelector("#finish-early")?.addEventListener("click", finishEarlySheet);
   root.querySelector("#note-btn")?.addEventListener("click", () => noteSheet(s.cur));
+  root.querySelector("#note-log")?.addEventListener("click", () => noteLogSheet(s.cur));
   root.querySelector("#note-btn2")?.addEventListener("click", () => noteSheet(s.cur));
   root.querySelector("#stop-btn")?.addEventListener("click", () => stopSheet(s.cur));
   root.querySelector("#resume-btn")?.addEventListener("click", () => { setSession(resumeExercise(state.session, s.cur), { undoable: true }); toast("Back on"); });
@@ -538,7 +540,33 @@ function noteSheet(exIdx) {
     <button class="primary" id="note-save"><i class="ti ti-check" aria-hidden="true"></i>Save note</button>`);
   el.querySelector("#note-save").addEventListener("click", () => {
     setSession(setExerciseNote(state.session, exIdx, el.querySelector("#note-text").value));
-    closeSheet(); toast("Note saved");
+    closeSheet();
+    if (noteSetsPending(state.session.exercises[exIdx])) return noteLogSheet(exIdx);
+    toast("Note saved");
+  });
+}
+
+// Sets written in a note ("3 sets of 110x8, then 130x7"): show what was
+// read and log them as the exercise's real sets on one tap.
+function noteLogSheet(exIdx) {
+  const e = state.session.exercises[exIdx];
+  const sets = noteSetsPending(e);
+  if (!sets) return;
+  const n = e.logged.length;
+  const el = sheet(`<h2>Log these from your note?</h2><div class="sub">${esc(e.ex?.name ?? e.name)} · ${unitsFor(e.ex)}${n ? ` · replaces the ${n} ${n === 1 ? "set" : "sets"} logged` : ""}</div>
+    <div class="rows">${sets.map((x, i) => `<div class="row"><span>Set ${i + 1}</span><span class="r"><span class="num" style="font-size:22px;color:var(--silver)">${fmt(x.load)} × ${x.reps}</span></span></div>`).join("")}</div>
+    <div class="mut" style="font-size:13px;margin:8px 0">The note stays with the sets, so your coach still sees the tempo and other details. Got one wrong? Tap the set afterwards to fix it.</div>
+    <button class="primary" id="nl-yes"><i class="ti ti-check" aria-hidden="true"></i>Log ${sets.length} ${sets.length === 1 ? "set" : "sets"}</button>
+    <button class="link" id="nl-no">Just keep it as a note</button>`);
+  el.querySelector("#nl-no").addEventListener("click", () => { closeSheet(); toast("Note saved"); });
+  el.querySelector("#nl-yes").addEventListener("click", () => {
+    closeSheet();
+    hideRest();
+    const next = logFromNote(state.session, exIdx, sets);
+    setSession(next, { undoable: true });
+    buzz(15);
+    toast(`${sets.length} ${sets.length === 1 ? "set" : "sets"} logged from your note`, { label: "Undo", fn: () => undo() });
+    if (e.ex && feedbackFor(next.date, { exerciseId: e.ex.id })?.joints == null) setTimeout(() => feedbackSheet(exIdx), 350);
   });
 }
 
@@ -555,6 +583,7 @@ function stopSheet(exIdx) {
     const next = stopExercise(state.session, exIdx, el.querySelector("#note-text").value);
     closeSheet();
     setSession(next, { undoable: true });
+    if (noteSetsPending(state.session.exercises[exIdx])) return noteLogSheet(exIdx);
     toast(n ? `${e.ex?.name ?? e.name} ended at ${n} ${n === 1 ? "set" : "sets"}` : `${e.ex?.name ?? e.name} skipped`, { label: "Undo", fn: () => { undo(); toast("Back on"); } });
   });
 }

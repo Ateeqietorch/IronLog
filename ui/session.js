@@ -398,6 +398,81 @@ export function removeSet(session, exIdx, index = null) {
   return s;
 }
 
+// ── Sets written in a note ─────────────────────────────────────────────────
+// "Did like 3 sets of 110x8 at an eccentric tempo of 4. Then 1 set of 110x10.
+// Then 1 set of 130x7" → 110×8 ×3, 110×10, 130×7, in the order written.
+// Understands "N sets of LxR", "LxR for N sets", "LxR x N", "N x R at L",
+// "R reps at L", and a bare "LxR" (one set). Words one–ten work as counts.
+const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, single: 1 };
+const N = String.raw`(\d+(?:\.\d+)?)`;
+const CNT = String.raw`(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|single)`;
+const X = String.raw`\s*(?:lbs?|#)?\s*[x×*]\s*`;
+const PATTERNS = [
+  // 3 sets of 110x8
+  { re: new RegExp(String.raw`\b${CNT}\s+(?:more\s+)?(?:working\s+)?sets?\s+(?:of|at|@)\s+${N}${X}${N}\b`, "gi"), f: (m) => [m[1], m[2], m[3]] },
+  // 110x8 for 3 sets / 110x8 x3 / 110x8 3 times
+  { re: new RegExp(String.raw`\b${N}${X}${N}\s*(?:(?:for|,)\s*${CNT}\s+sets?|[x×]\s*(\d+)(?!\s*(?:lb|\d))|${CNT}\s+times)\b`, "gi"), f: (m) => [m[3] ?? m[4] ?? m[5], m[1], m[2]] },
+  // 3x8 at 110
+  { re: new RegExp(String.raw`\b(\d+)\s*[x×]\s*(\d+)\s*(?:at|@|with)\s*${N}`, "gi"), f: (m) => [m[1], m[3], m[2]] },
+  // 8 reps at 110
+  { re: new RegExp(String.raw`\b(\d+)\s+reps?\s+(?:at|@|with)\s+${N}`, "gi"), f: (m) => [1, m[2], m[1]] },
+  // 110x8
+  { re: new RegExp(String.raw`\b${N}${X}${N}\b`, "gi"), f: (m) => [1, m[1], m[2]] },
+];
+const count = (c) => (c == null ? 1 : WORDS[String(c).toLowerCase()] ?? Number(c));
+
+export function parseNoteSets(text) {
+  const src = String(text ?? "");
+  const taken = [];
+  const found = [];
+  for (const { re, f } of PATTERNS) {
+    for (const m of src.matchAll(re)) {
+      const a = m.index, b = m.index + m[0].length;
+      if (taken.some(([x, y]) => a < y && b > x)) continue;
+      const [c, load, reps] = f(m);
+      const n = count(c), L = Number(load), R = Number(reps);
+      if (!(n >= 1 && n <= 12 && L >= 0 && L <= 1500 && Number.isInteger(R) && R >= 1 && R <= 60)) continue;
+      taken.push([a, b]);
+      found.push({ at: a, n, load: L, reps: R });
+    }
+  }
+  return found.sort((x, y) => x.at - y.at).flatMap((x) => Array.from({ length: x.n }, () => ({ load: x.load, reps: x.reps })));
+}
+
+// Sets in the note that aren't what's logged yet (null if nothing to do).
+export function noteSetsPending(e) {
+  const sets = parseNoteSets(e?.userNote);
+  if (!sets.length) return null;
+  const same = sets.length === e.logged.length && sets.every((x, i) => Number(e.logged[i].load) === x.load && repsMin(e.logged[i].reps) === x.reps);
+  return same ? null : sets;
+}
+
+// Log the sets from the note as this exercise's sets, replacing any logged
+// ones; the exercise counts as done with exactly that many sets.
+export function logFromNote(session, exIdx, sets) {
+  const s = structuredClone(session);
+  const e = s.exercises[exIdx];
+  if (!e || !sets?.length) return s;
+  const uni = !!e.ex?.unilateral;
+  e.logged = sets.map((x, i) => {
+    const p = e.plan?.sets?.[i] ?? null;
+    return {
+      index: i, load: x.load, reps: uni ? { L: x.reps, R: x.reps } : x.reps,
+      // Fewer reps than planned at the planned weight means you ran out;
+      // otherwise the plan's effort.
+      rir: p && x.reps < p.reps && x.load === Number(p.load) ? 0 : p?.rir ?? e.plan?.reason?.rir ?? 2,
+      plannedLoad: p?.load ?? null, plannedReps: p?.reps ?? null, plannedRir: p?.rir ?? null, fromNote: true,
+    };
+  });
+  delete e.stopped;
+  e.sets = sets.length;
+  e.slot = { ...e.slot, sets: e.sets };
+  if (e.plan?.sets) e.plan = { ...e.plan, sets: e.plan.sets.slice(0, e.sets) };
+  if (!s.startedAt) s.startedAt = Date.now();
+  if (s.cur === exIdx) s.cur = nextUndone(s, exIdx);
+  return s;
+}
+
 export function setExerciseNote(session, exIdx, note) {
   const s = structuredClone(session);
   if (s.exercises[exIdx]) s.exercises[exIdx].userNote = String(note ?? "").trim();

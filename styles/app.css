@@ -304,3 +304,5 @@ body:not([data-tab="train"]) .app.resting { padding-bottom: calc(68px + env(safe
 .tech-step { display: flex; align-items: center; gap: 6px; }
 .tech-step b { min-width: 28px; text-align: center; font-size: 26px; color: var(--silver); }
 .tech-step .icon-btn { width: 40px; height: 40px; font-size: 20px; }
+
+.note-log { margin-top: 8px; }
