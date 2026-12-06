@@ -407,13 +407,20 @@ const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
 const N = String.raw`(\d+(?:\.\d+)?)`;
 const CNT = String.raw`(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|single)`;
 const X = String.raw`\s*(?:lbs?|#)?\s*[x×*]\s*`;
+const SIDE = String.raw`(?:\s*(?:lbs?|#))?(?:\s+(?:on\s+)?(?:each|per|a)\s+(?:side|arm|leg))?`;
+const TIMES = String.raw`(?:\s+(?:${CNT.slice(1, -1)})\s+times)?`;
+const SIDE_AFTER = /^\s*(?:lbs?|#)?\s*(?:on\s+)?(?:each|per|a)\s+(?:side|arm|leg)\b/i;
 const PATTERNS = [
   // 3 sets of 110x8
   { re: new RegExp(String.raw`\b${CNT}\s+(?:more\s+)?(?:working\s+)?sets?\s+(?:of|at|@)\s+${N}${X}${N}\b`, "gi"), f: (m) => [m[1], m[2], m[3]] },
   // 110x8 for 3 sets / 110x8 x3 / 110x8 3 times
-  { re: new RegExp(String.raw`\b${N}${X}${N}\s*(?:(?:for|,)\s*${CNT}\s+sets?|[x×]\s*(\d+)(?!\s*(?:lb|\d))|${CNT}\s+times)\b`, "gi"), f: (m) => [m[3] ?? m[4] ?? m[5], m[1], m[2]] },
+  { re: new RegExp(String.raw`\b${N}${X}${N}${SIDE}\s*(?:(?:for|,)\s*${CNT}\s+sets?|[x×]\s*(\d+)(?!\s*(?:lb|\d))|${CNT}\s+times)\b`, "gi"), f: (m) => [m[3] ?? m[4] ?? m[5], m[1], m[2]] },
   // 3x8 at 110
   { re: new RegExp(String.raw`\b(\d+)\s*[x×]\s*(\d+)\s*(?:at|@|with)\s*${N}`, "gi"), f: (m) => [m[1], m[3], m[2]] },
+  // four sets for 10 reps at 115 (each side) (four times)
+  { re: new RegExp(String.raw`\b${CNT}\s+(?:more\s+)?(?:working\s+)?sets?\s*(?:of|for|at|@|x|×|,)?\s*(\d+)\s+reps?\s+(?:at|@|with)\s+${N}${SIDE}${TIMES}`, "gi"), f: (m) => [m[1], m[3], m[2]] },
+  // 10 reps at 115 (each side) four times / for 4 sets / x4
+  { re: new RegExp(String.raw`\b(\d+)\s+reps?\s+(?:at|@|with)\s+${N}${SIDE}\s*(?:(?:for|,)\s*${CNT}\s+sets?|${CNT}\s+times|[x×]\s*(\d+)(?!\s*(?:lb|\d)))`, "gi"), f: (m) => [m[3] ?? m[4] ?? m[5], m[2], m[1]] },
   // 8 reps at 110
   { re: new RegExp(String.raw`\b(\d+)\s+reps?\s+(?:at|@|with)\s+${N}`, "gi"), f: (m) => [1, m[2], m[1]] },
   // 110x8
@@ -433,10 +440,34 @@ export function parseNoteSets(text) {
       const n = count(c), L = Number(load), R = Number(reps);
       if (!(n >= 1 && n <= 12 && L >= 0 && L <= 1500 && Number.isInteger(R) && R >= 1 && R <= 60)) continue;
       taken.push([a, b]);
-      found.push({ at: a, n, load: L, reps: R });
+      const perSide = /\b(?:each|per|a)\s+(?:side|arm|leg)\b/i.test(m[0]) || SIDE_AFTER.test(src.slice(b));
+      found.push({ at: a, n, load: L, reps: R, ...(perSide ? { perSide: true } : {}) });
     }
   }
-  return found.sort((x, y) => x.at - y.at).flatMap((x) => Array.from({ length: x.n }, () => ({ load: x.load, reps: x.reps })));
+  return found.sort((x, y) => x.at - y.at).flatMap((x) => Array.from({ length: x.n }, () => ({ load: x.load, reps: x.reps, ...(x.perSide ? { perSide: true } : {}) })));
+}
+
+// "Instead of this did a seated decline press for 4 sets…" / "did leg press
+// instead" → "seated decline press": the note says the sets were a
+// different exercise, so they shouldn't land on this one.
+const SWAPS = [
+  /\binstead\s+of\s+(?:this|that|it|these|those)\b[\s,]*(?:i\s+)?(?:did|do|went\s+with|used|switched\s+to|swapped\s+(?:to|for|in))\s+(.+)/i,
+  /\b(?:did|went\s+with|used|switched\s+to|swapped\s+(?:to|for|in))\s+(.+?)\s+instead\b/i,
+  /\b(?:switched|swapped)\s+(?:this\s+|it\s+)?(?:to|for)\s+(.+)/i,
+];
+export function parseNoteSwap(text) {
+  const src = String(text ?? "");
+  for (const re of SWAPS) {
+    const m = src.match(re);
+    if (!m) continue;
+    const name = m[1]
+      .split(/[.,;!?\n]|\s+(?:for|with|at|@|and|then|but|because|since|instead|x)\s+|\s+\d/i)[0]
+      .replace(/^(?:a|an|the|some)\s+/i, "").trim();
+    const words = name.split(/\s+/).filter(Boolean);
+    if (!/[a-z]{3}/i.test(name) || words.length > 6 || /^(?:sets?|reps?|it|this|that)$/i.test(name)) continue;
+    return name;
+  }
+  return null;
 }
 
 // Sets in the note that aren't what's logged yet (null if nothing to do).

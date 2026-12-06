@@ -6,8 +6,8 @@ import { GROWN } from "../engine/volume.js";
 import { switchSheet } from "./switch.js";
 import { askAbout } from "./coach.js";
 import { inReview, trialSummary } from "../data/trials.js";
-import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, addSet, removeSet, noteSetsPending, logFromNote, pastSessionsFor, partnerOf } from "./session.js";
-import { resolveExercise } from "../engine/catalog.js";
+import { logSet, logTechnique, techniquePending, techniqueText, target, isDone, sessionDone, anyLogged, stepLoad, stopExercise, resumeExercise, setExerciseNote, addSet, removeSet, noteSetsPending, parseNoteSwap, logFromNote, pastSessionsFor, partnerOf } from "./session.js";
+import { resolveExercise, normalizeName } from "../engine/catalog.js";
 import { tempoText, workVerb, tempoFor } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
 import { esc, sheet, closeSheet, toast, buzz, fmtDate } from "./dom.js";
@@ -548,17 +548,49 @@ function noteSheet(exIdx) {
 
 // Sets written in a note ("3 sets of 110x8, then 130x7"): show what was
 // read and log them as the exercise's real sets on one tap.
+// The note names a different exercise ("instead of this did a seated
+// decline press…") that this one isn't already switched to.
+function noteSwapFor(e) {
+  const name = parseNoteSwap(e?.userNote);
+  if (!name || e.switchedFrom) return null;
+  const cur = normalizeName(e.ex?.name ?? e.name);
+  const words = normalizeName(name).split(" ").filter((w) => w.length > 2);
+  return words.length && words.every((w) => cur.includes(w)) ? null : name;
+}
+
 function noteLogSheet(exIdx) {
   const e = state.session.exercises[exIdx];
   const sets = noteSetsPending(e);
   if (!sets) return;
   const n = e.logged.length;
-  const el = sheet(`<h2>Log these from your note?</h2><div class="sub">${esc(e.ex?.name ?? e.name)} · ${unitsFor(e.ex)}${n ? ` · replaces the ${n} ${n === 1 ? "set" : "sets"} logged` : ""}</div>
-    <div class="rows">${sets.map((x, i) => `<div class="row"><span>Set ${i + 1}</span><span class="r"><span class="num" style="font-size:22px;color:var(--silver)">${fmt(x.load)} × ${x.reps}</span></span></div>`).join("")}</div>
+  const swap = noteSwapFor(e);
+  const units = unitsFor(e.ex);
+  const side = (x) => (x.perSide && !/per side|each hand/.test(units) ? ` <span class="mut" style="font-size:13px">each side</span>` : "");
+  const label = `${sets.length} ${sets.length === 1 ? "set" : "sets"}`;
+  const el = sheet(`<h2>${swap ? "Log these under the exercise you did?" : "Log these from your note?"}</h2>
+    <div class="sub">${swap ? `Your note says you did <b>${esc(swap)}</b> instead of ${esc(e.ex?.name ?? e.name)}.` : `${esc(e.ex?.name ?? e.name)} · ${units}${n ? ` · replaces the ${n} ${n === 1 ? "set" : "sets"} logged` : ""}`}</div>
+    <div class="rows">${sets.map((x, i) => `<div class="row"><span>Set ${i + 1}</span><span class="r"><span class="num" style="font-size:22px;color:var(--silver)">${fmt(x.load)} × ${x.reps}</span>${side(x)}</span></div>`).join("")}</div>
     <div class="mut" style="font-size:13px;margin:8px 0">The note stays with the sets, so your coach still sees the tempo and other details. Got one wrong? Tap the set afterwards to fix it.</div>
-    <button class="primary" id="nl-yes"><i class="ti ti-check" aria-hidden="true"></i>Log ${sets.length} ${sets.length === 1 ? "set" : "sets"}</button>
+    ${swap ? `<button class="primary" id="nl-swap"><i class="ti ti-arrows-exchange" aria-hidden="true"></i>Switch, then log ${label}</button>
+    <button class="secondary" id="nl-yes">Log under ${esc(e.ex?.name ?? e.name)} anyway</button>`
+    : `<button class="primary" id="nl-yes"><i class="ti ti-check" aria-hidden="true"></i>Log ${label}</button>`}
     <button class="link" id="nl-no">Just keep it as a note</button>`);
   el.querySelector("#nl-no").addEventListener("click", () => { closeSheet(); toast("Note saved"); });
+  el.querySelector("#nl-swap")?.addEventListener("click", () => {
+    closeSheet();
+    // Pick the exercise (search prefilled from the note), then log the
+    // note's sets under it.
+    switchSheet(exIdx, { query: swap, onDone: (to) => {
+      const now = state.session.exercises.findIndex((x, i) => i >= exIdx && x.ex?.id === to.id);
+      const at = now >= 0 ? now : exIdx;
+      const ex2 = state.session.exercises[at];
+      if (!ex2.userNote) setSession(setExerciseNote(state.session, at, e.userNote));
+      const next = logFromNote(state.session, at, sets);
+      setSession(next, { undoable: true });
+      buzz(15);
+      toast(`Switched to ${to.name} · ${label} logged`, { label: "Undo", fn: () => undo() });
+    } });
+  });
   el.querySelector("#nl-yes").addEventListener("click", () => {
     closeSheet();
     hideRest();

@@ -49,3 +49,17 @@ test("editing the note after logging offers the new sets", () => {
   s = setExerciseNote(s, 0, "110x8, 110x9");
   assert.equal(noteSetsPending(s.exercises[0]).length, 2);
 });
+
+test("sets-for-reps wording, per side, and a swap to another exercise", async () => {
+  const { parseNoteSwap } = await import("../ui/session.js");
+  const note = "Instead of this did a seated decline press for four sets for 10 reps at 115 each side four times";
+  const sets = parseNoteSets(note);
+  assert.equal(sets.length, 4);
+  assert.ok(sets.every((x) => x.load === 115 && x.reps === 10 && x.perSide));
+  assert.equal(parseNoteSwap(note), "seated decline press");
+  assert.deepEqual(flat("3 sets of 10 reps at 100"), ["100x10", "100x10", "100x10"]);
+  assert.deepEqual(flat("10 reps at 50 per arm for 3 sets"), ["50x10", "50x10", "50x10"]);
+  assert.deepEqual(flat("115x10 each side x4"), ["115x10", "115x10", "115x10", "115x10"]);
+  assert.equal(parseNoteSwap("did leg press instead, 3x10 at 200"), "leg press");
+  assert.equal(parseNoteSwap("3 sets of 110x8, then 130x7"), null);
+});

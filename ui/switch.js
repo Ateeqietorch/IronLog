@@ -20,7 +20,7 @@ function row(r) {
   return `<button class="list-btn alt" data-pick="${esc(r.ex.id)}"><span><span class="alt-name">${esc(r.ex.name)}</span><span class="alt-sub">${esc(muscles(r.ex))}${r.ex.equipment ? ` · ${esc(r.ex.equipment.replace(/-/g, " "))}` : ""}</span></span>${tag}</button>`;
 }
 
-export function switchSheet(exIdx) {
+export function switchSheet(exIdx, { query = "", onDone = null } = {}) {
   const s = state.session;
   const e = s.exercises[exIdx];
   const lookup = new Map([...state.index.list, ...FREE_EXERCISE_DB].map((x) => [x.id, x]));
@@ -29,22 +29,25 @@ export function switchSheet(exIdx) {
 
   const el = sheet(`<h2>Switch ${esc(name)}</h2>
     <div class="sub">${e.logged.length ? `Your ${e.logged.length} logged ${e.logged.length === 1 ? "set stays" : "sets stay"}; the new exercise gets the ${Math.max(1, e.sets - e.logged.length)} left.` : "Pick a replacement. Numbers come from your history, or set 1 calibrates."}</div>
-    <input class="search" id="sw-q" type="search" autocomplete="off" placeholder="Search any exercise" aria-label="Search exercises" />
+    <input class="search" id="sw-q" type="search" autocomplete="off" placeholder="Search any exercise" aria-label="Search exercises" value="${esc(query)}" />
     <div id="sw-list">${ranked.length ? `<div class="label">Best matches</div>${ranked.map(row).join("")}` : `<div class="mut" style="padding:12px 0">Search for the exercise you want to do instead.</div>`}</div>`);
 
   const list = el.querySelector("#sw-list");
-  const bindPicks = () => list.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => chooseMode(exIdx, lookup.get(b.dataset.pick))));
+  const bindPicks = () => list.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => chooseMode(exIdx, lookup.get(b.dataset.pick), onDone)));
   bindPicks();
-  el.querySelector("#sw-q").addEventListener("input", (ev) => {
-    const q = ev.target.value;
+  const input = el.querySelector("#sw-q");
+  const run = () => {
+    const q = input.value;
     if (!q.trim()) { list.innerHTML = ranked.length ? `<div class="label">Best matches</div>${ranked.map(row).join("")}` : ""; bindPicks(); return; }
     const hits = searchExercises(q, [state.index.list, FREE_EXERCISE_DB], { models: state.models }).filter((h) => h.ex.id !== e.ex?.id);
     list.innerHTML = hits.length ? hits.map(row).join("") : `<div class="mut" style="padding:12px 0">Nothing matches “${esc(q)}”. Try a shorter name.</div>`;
     bindPicks();
-  });
+  };
+  input.addEventListener("input", run);
+  if (query.trim()) run();
 }
 
-function chooseMode(exIdx, to) {
+function chooseMode(exIdx, to, onDone = null) {
   if (!to) return;
   const s = state.session;
   const e = s.exercises[exIdx];
@@ -65,11 +68,12 @@ function chooseMode(exIdx, to) {
     n = Math.max(TRIAL_MIN, Math.min(TRIAL_MAX, n + Number(b.dataset.tn)));
     el.querySelector("#tn").textContent = n;
   }));
-  el.querySelector("#sw-back").addEventListener("click", () => switchSheet(exIdx));
+  el.querySelector("#sw-back").addEventListener("click", () => switchSheet(exIdx, { onDone }));
   el.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
     const mode = b.dataset.mode;
     closeSheet();
     switchExercise(exIdx, to, mode, { sessions: n });
+    if (onDone) return onDone(to, mode, n);
     toast(mode === "trial" ? `Trying ${to.name} for ${n} sessions` : mode === "permanent" ? `${to.name} is now in your program` : `Switched to ${to.name} for today`);
   }));
 }
