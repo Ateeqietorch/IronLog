@@ -1,7 +1,7 @@
 // History, Progress, Coach, and Settings (DESIGN-SPEC.md §4, §5.8, §5.9).
 import { state, setSettings, newBlock, deloadNow, updateSessionNotes, liveDirectives, removeDirective, addDirective, directives as resolved, planFor, suggestNext, today } from "./store.js";
 import { describeDirective, niceMuscleName } from "../engine/directives.js";
-import { GROWN } from "../engine/volume.js";
+import { GROWN, LANDMARKS, directSetsByWeek, weekOf, shiftWeek } from "../engine/volume.js";
 import { rirFor } from "../engine/block.js";
 import { PROGRAM_TYPES, TYPE_IDS, typeOf, suggestNextType } from "../engine/programs.js";
 import { e1rm } from "../engine/model.js";
@@ -66,6 +66,43 @@ function historyNotesSheet(s, dayLabel) {
 }
 
 let showAllLifts = false;
+let directWeekBack = 0; // 0 = this week, 1 = last week…
+
+// Direct working sets per muscle, Monday–Sunday weeks. Prime movers only
+// (an exercise counts for the muscles it mainly trains), every logged set.
+function directSetsHtml() {
+  const byWeek = directSetsByWeek(state.normSets ?? [], state.index);
+  const thisWk = weekOf(today());
+  const wk = shiftWeek(thisWk, -directWeekBack);
+  const get = (w, m) => byWeek.get(w)?.[m]?.sets ?? 0;
+  const prior = [1, 2, 3, 4].map((n) => shiftWeek(wk, -n));
+  const muscles = Object.keys(LANDMARKS).filter((m) => GROWN.includes(m) || get(wk, m) > 0 || prior.some((w) => get(w, m) > 0));
+  const rows = muscles.map((m) => {
+    const n = get(wk, m), last = get(prior[0], m);
+    const avg = Math.round((prior.reduce((t, w) => t + get(w, m), 0) / 4) * 10) / 10;
+    const d = n - last;
+    return `<button class="row drow" data-dmuscle="${esc(m)}"><span>${esc(cap(niceMuscleName(m)))}<br><span class="mut" style="font-size:12px">Prior week ${last}${d && directWeekBack ? ` <span class="${d > 0 ? "up" : "down"}">(${d > 0 ? "+" : ""}${d})</span>` : ""} · 4-week avg ${avg}</span></span><span class="r"><span class="num" style="font-size:22px;color:${n ? "var(--silver)" : "var(--steel)"}">${n}</span><br>sets</span></button>`;
+  }).join("");
+  const end = shiftWeek(wk, 1);
+  const label = directWeekBack === 0 ? "This week" : directWeekBack === 1 ? "Last week" : `Week of ${fmtDate(wk)}`;
+  const sunday = new Date(Date.parse(end + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
+  return `<div class="group-title">Direct sets per muscle, by week</div>
+    <div class="mut" style="font-size:13px;margin:-4px 16px 8px">Every logged working set, counted only for the muscles the exercise mainly trains (bench counts for chest, not triceps). Saved workouts only.</div>
+    <div class="wk-nav"><button class="icon-btn" id="dw-prev" aria-label="Previous week"><i class="ti ti-chevron-left" aria-hidden="true"></i></button><span><b>${esc(label)}</b><br><span class="mut" style="font-size:12px">${esc(fmtDate(wk))} – ${esc(fmtDate(sunday))}</span></span><button class="icon-btn" id="dw-next" aria-label="Next week" ${directWeekBack === 0 ? "disabled" : ""}><i class="ti ti-chevron-right" aria-hidden="true"></i></button></div>
+    <div class="rows">${rows || `<div class="row mut">Log a workout to see sets per muscle.</div>`}</div>`;
+}
+
+function directMuscleSheet(m) {
+  const byWeek = directSetsByWeek(state.normSets ?? [], state.index);
+  const wk = shiftWeek(weekOf(today()), -directWeekBack);
+  const weeks = Array.from({ length: 8 }, (_, i) => shiftWeek(wk, -i));
+  const max = Math.max(1, ...weeks.map((w) => byWeek.get(w)?.[m]?.sets ?? 0));
+  const hist = weeks.map((w) => { const n = byWeek.get(w)?.[m]?.sets ?? 0; return `<div class="row"><span>${esc(fmtDate(w))}<div class="vbar" aria-hidden="true"><i style="width:${Math.round((n / max) * 100)}%"></i></div></span><span class="r num" style="font-size:18px;color:var(--silver)">${n}</span></div>`; }).join("");
+  const ex = Object.entries(byWeek.get(wk)?.[m]?.byExercise ?? {}).sort((a, b) => b[1] - a[1]).map(([id, n]) => `<div class="row"><span>${esc(nameOf(id))}</span><span class="r">${n} set${n === 1 ? "" : "s"}</span></div>`).join("");
+  sheet(`<h2>${esc(cap(niceMuscleName(m)))}</h2><div class="sub">Direct working sets per week</div>
+    <div class="label">Exercises, week of ${esc(fmtDate(wk))}</div><div class="rows">${ex || `<div class="row mut">No direct sets that week.</div>`}</div>
+    <div class="label">Last 8 weeks</div><div class="rows">${hist}</div>`);
+}
 // Plan tab: the block, your schedule, every muscle's volume against its
 // target, and the standing directives the coach plans with.
 export function renderProgress(root) {
@@ -151,6 +188,7 @@ export function renderProgress(root) {
     ${plan?.deloadSignal && !b?.deload ? `<div class="notice warn">${esc(plan.deloadSignal.reason)} Consider a deload.</div>` : ""}
     ${sched}
     ${volume}
+    ${directSetsHtml()}
     ${dirs}
     <div class="group-title">Strength by exercise, most recent first</div><div class="rows">${lifts || `<div class="row">Log a workout to see your strength estimates.</div>`}</div>
     ${entries.length > 10 && !showAllLifts ? `<button class="link" id="pl-all" style="margin:8px 16px">Show all ${entries.length}</button>` : ""}<div style="height:16px"></div>`;
@@ -173,6 +211,9 @@ export function renderProgress(root) {
   root.querySelector("#pl-floor")?.addEventListener("click", () => numberSheet("No sets under this many reps", dir.minReps.all ?? 8, 3, 15, (v) => addDirective({ kind: "rep_floor", minReps: v, scope: "all" }), "Every rep range starts at least here. Sets that would fall under it get a lighter back-off weight."));
   root.querySelectorAll("[data-rmdir]").forEach((x) => x.addEventListener("click", () => { if (confirm("Remove this rule?")) { removeDirective(x.dataset.rmdir); toast("Removed"); } }));
   root.querySelectorAll(".mrow").forEach((x) => x.addEventListener("click", () => muscleSheet(x.dataset.muscle, plan)));
+  root.querySelectorAll(".drow").forEach((x) => x.addEventListener("click", () => directMuscleSheet(x.dataset.dmuscle)));
+  root.querySelector("#dw-prev")?.addEventListener("click", () => { directWeekBack += 1; renderProgress(root); });
+  root.querySelector("#dw-next")?.addEventListener("click", () => { directWeekBack = Math.max(0, directWeekBack - 1); renderProgress(root); });
 }
 
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);

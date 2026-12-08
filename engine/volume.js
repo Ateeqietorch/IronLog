@@ -300,3 +300,49 @@ export function median(xs) {
 }
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const stripUndef = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
+
+// ── Direct working sets per calendar week ──────────────────────────────────
+// A plain count, separate from the fractional model above: one set of an
+// exercise counts 1 for every muscle it trains as a prime mover
+// (contribution ≥ 1) and 0 for muscles it only hits indirectly. Every logged
+// working set counts, whatever its reps in reserve. Unilateral work counts
+// once per set, not once per side. Weeks run Monday to Sunday.
+export function weekOf(date) {
+  const t = Date.parse(String(date).slice(0, 10) + "T00:00:00Z");
+  const dow = (new Date(t).getUTCDay() + 6) % 7;
+  return new Date(t - dow * 864e5).toISOString().slice(0, 10);
+}
+
+export function shiftWeek(week, n) {
+  return new Date(Date.parse(week + "T00:00:00Z") + n * 7 * 864e5).toISOString().slice(0, 10);
+}
+
+// Returns Map(weekStart -> { [muscle]: { sets, byExercise: { [id]: n } } }).
+export function directSetsByWeek(sets, index) {
+  // Per exercise per day: two-sided sets count each, one-sided sets count
+  // the busier side (L and R logged for the same set are one set).
+  const perDay = new Map();
+  for (const s of sets) {
+    const k = `${s.date}|${s.id}`;
+    const c = perDay.get(k) ?? { date: s.date, id: s.id, both: 0, L: 0, R: 0 };
+    if (s.side === "L" || s.side === "R") c[s.side] += 1; else c.both += 1;
+    perDay.set(k, c);
+  }
+  const out = new Map();
+  for (const c of perDay.values()) {
+    const ex = index.byId.get(c.id);
+    if (!ex) continue;
+    const n = c.both + Math.max(c.L, c.R);
+    if (!n) continue;
+    const wk = weekOf(c.date);
+    if (!out.has(wk)) out.set(wk, {});
+    const w = out.get(wk);
+    for (const [m, f] of Object.entries(ex.contributions ?? {})) {
+      if (f < 1) continue;
+      const x = (w[m] ??= { sets: 0, byExercise: {} });
+      x.sets += n;
+      x.byExercise[c.id] = (x.byExercise[c.id] ?? 0) + n;
+    }
+  }
+  return out;
+}
