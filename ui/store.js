@@ -11,7 +11,7 @@ import { tables } from "../data/sheets.js";
 import { readLog, readBodyweightHistory, writeBodyweight, deleteBodyweight, writeSession, dedupeLog, rowToObject, objectToRow } from "../data/log.js";
 import { checkIn, checkInDue, cleanWeights, summary as nutritionSummary } from "../engine/nutrition.js";
 import { sumItems } from "../engine/foods.js";
-import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage, editProgram } from "../data/program.js";
+import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage, editProgram, storageFrom } from "../data/program.js";
 import { newTrial, applyTrials, recordSession, resolveTrial } from "../data/trials.js";
 import { buildSession, toRows, applyChanges, planOne } from "./session.js";
 import { planExercise as brainPlanExercise } from "../engine/brain.js";
@@ -633,18 +633,13 @@ export function snapshotState() {
   return {
     directives: structuredClone(state.directives), constraints: structuredClone(state.constraints),
     trials: structuredClone(state.trials), session: structuredClone(state.session),
-    program: structuredClone(readProgramStorage()), feedback: structuredClone(state.feedback), own: ls.get(K.own, []),
+    program: state.program ? storageFrom(state.program, readProgramStorage()) : structuredClone(readProgramStorage()), feedback: structuredClone(state.feedback), own: ls.get(K.own, []),
     nutrition: structuredClone(state.nutrition),
   };
 }
 export function restoreState(snap) {
   if (!snap) return;
   if (snap.program?.exercises) persistProgram(snap.program);
-  else if (snap.program) {
-    // The snapshot was the built-in template (nothing stored yet): go back to it.
-    try { localStorage.removeItem("il:exercises"); localStorage.removeItem("il:dayLabels"); } catch { /* blocked */ }
-    state.program = loadProgram(state.index);
-  }
   setTrials(snap.trials);
   state.constraints = snap.constraints; ls.set(K.constraints, snap.constraints);
   tables.upsert("Constraints", snap.constraints.map((c) => ({ key: c.id, value: c }))).catch(() => {});

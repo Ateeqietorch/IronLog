@@ -150,7 +150,7 @@ export function insertSlot(program, storage, dayKey, at, ex, { sets = 3, repRang
 //   toExercise: a catalog record (replace / add)
 // Returns { storage, applied: [text], problems: [text] }. Nothing in
 // `problems` is applied; the rest is.
-function storageFrom(program, storage) {
+export function storageFrom(program, storage) {
   const has = storage?.exercises && Object.keys(storage.exercises).length;
   const exercises = has ? structuredClone(storage.exercises) : Object.fromEntries(program.days.map((d) => [d.key, d.exercises.map((e) => ({
     name: e.name, sets: e.sets, repMin: e.repRange[0], repMax: e.repRange[1], weight: e.programWeight ?? "",
