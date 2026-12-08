@@ -20,8 +20,9 @@ import {
 import { exerciseHistory, decide, effectiveRange, leverLabel } from "./progress.js";
 import { blockFor, rirFor, isFinalWeek, deloadSignal, deloadDates } from "./block.js";
 import { niceMuscleName as nice } from "./directives.js";
-import { typeOf, contextOn, convertLoad, typeRest, typeTechnique } from "./programs.js";
+import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf } from "./programs.js";
 import { tempoFor } from "./tempo.js";
+import { ladderFor } from "./prescribe.js";
 
 export const DEFAULT_MINUTES = 75;
 export const MAX_SETS = 5; // per exercise per session
@@ -51,6 +52,7 @@ export function inferDaysPerWeek(dates, date, blockStart = null) {
 // so lighter tempo weights don't read as a performance drop.
 export function sessionSummaries(sets, index, timeline = []) {
   const byDate = volumeByDate(sets, index);
+  const dayCtx = dayContexts(sets);
   const ids = [...new Set(sets.map((s) => s.id))];
   const perf = new Map(); // date -> muscle -> sum of comparisons
   for (const id of ids) {
@@ -58,9 +60,10 @@ export function sessionSummaries(sets, index, timeline = []) {
     if (!ex) continue;
     const h = exerciseHistory(sets, id);
     const k = defaultK(ex.kClass);
+    const ctxOf = ctxReader(dayCtx.get(id), timeline);
     for (let i = 1; i < h.length; i++) {
       if (daysBetween(h[i - 1].date, h[i].date) > 14) continue;
-      if (timeline.length && contextOn(timeline, h[i - 1].date) !== contextOn(timeline, h[i].date)) continue;
+      if (ctxOf(h[i - 1].date) !== ctxOf(h[i].date)) continue;
       const c = comparePerformance(h[i - 1], h[i], k);
       if (c == null) continue;
       if (!perf.has(h[i].date)) perf.set(h[i].date, {});
@@ -120,7 +123,11 @@ export function planDay({
   const dir = directives;
   const past = sets.filter((s) => s.date < date);
   const dates = [...new Set(past.map((s) => s.date))].sort();
-  const block = blockFor(dates, date, { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom, type: dir.programType ?? null });
+  const block0 = blockFor(dates, date, { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom, type: dir.programType ?? null });
+  // A Strength or Tempo day (by its name) sets how today's exercises are
+  // progressed; the block still sets the week's effort and volume.
+  const dayMode = dayModeOf(day.key) ?? dayModeOf(day.label);
+  const block = dayMode ? { ...block0, dayMode } : block0;
   const daysPerWeek = dir.schedule?.daysPerWeek ?? inferDaysPerWeek(dates, date, block.start);
   const budget = dir.schedule?.minutes ?? DEFAULT_MINUTES;
   const summaries = sessionSummaries(past, index, dir.programTimeline ?? []);
@@ -327,10 +334,20 @@ export const BLOCK_TESTS_PER_SESSION = 2;
 export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, directives = {}, gymProfile = null, bodyweight = null, extraRir = 0, muscleGapDays = null, allowBlockTest = true }) {
   const dir = directives;
   const rir = rirFor(block, ex, (dir.effortOffset ?? 0) + extraRir);
-  const type = block?.type ?? dir.programType ?? "volume";
+  const type = block?.dayMode ?? block?.type ?? dir.programType ?? "volume";
   const repRange = effectiveRange(slot?.repRange, ex, { ...dir, programType: type });
-  const all = exerciseHistory(sets.filter((s) => s.date < date), ex.id);
-  const { history, converted } = contextHistory(all, dir.programTimeline ?? [], type);
+  const before = sets.filter((s) => s.date < date);
+  const all = exerciseHistory(before, ex.id);
+  const ctxH = contextHistory(all, dir.programTimeline ?? [], type, dayContexts(before.filter((s) => s.id === ex.id)).get(ex.id));
+  const converted = ctxH.converted;
+  // Converted weights land between plates/pins (105.6): drop each to the
+  // nearest real weight at or under it, so the plan is loadable.
+  let history = ctxH.history;
+  if (converted) {
+    const lad = ladderFor(ex, gymProfile);
+    const snap = (v) => { let best = null; for (const x of lad) if (x <= v + 1e-9) best = x; return best ?? lad[0] ?? v; };
+    if (lad?.length) history = history.map((h) => ({ ...h, sets: h.sets.map((x) => ({ ...x, load: snap(x.load) })) }));
+  }
   const model = models[`${ex.id}|both`] ?? models[`${ex.id}|L`] ?? models[`${ex.id}|R`] ?? null;
   // Calibration test set: the first time this exercise comes up in a new
   // block (week 1), after 17+ days away from it, or when you or the coach
@@ -344,7 +361,7 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   const longGap = lastDate && daysBetween(lastDate, date) > 16;
   const asked = dir.calibrate === true || (Array.isArray(dir.calibrate) && dir.calibrate.includes(ex.id));
   const decision = decide({
-    ex, history, model, repRange, rir, sets: nSets ?? slot?.sets ?? 3, date, gymProfile, bodyweight, policy: dir.progression ?? "balanced",
+    ex, history, model, repRange, rir, sets: nSets ?? slot?.sets ?? 3, date, gymProfile, bodyweight, policy: typeOf(type).policy ?? dir.progression ?? "balanced",
     techniques: dir.techniques ?? {}, finalWeek: isFinalWeek(block), deload: block.deload, muscleGapDays,
     calibrate: !!(firstInBlock || longGap || asked || converted),
     skipDates: deloadDates(sets.filter((s) => s.date < date).map((s) => s.date), { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom }),
@@ -366,10 +383,13 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
 // History an exercise is progressed from: sessions done in the same context
 // (same tempo / pause) as today. With none recent, the other sessions are
 // converted (CONTEXT_FACTOR) and the first session runs a test set.
-export function contextHistory(all, timeline, type) {
-  if (!timeline?.length || !all.length) return { history: all, converted: false };
+export function contextHistory(all, timeline, type, dateCtx = null) {
   const now = typeOf(type).context;
-  const ctx = all.map((h) => contextOn(timeline, h.date));
+  // Nothing to tell sessions apart by, and today is normal: all of it counts.
+  // (A tempo day with no tempo history still converts from normal sets.)
+  if ((!timeline?.length && !dateCtx?.size && now === "standard") || !all.length) return { history: all, converted: false };
+  const ctxOf = ctxReader(dateCtx, timeline);
+  const ctx = all.map((h) => ctxOf(h.date));
   const same = all.filter((_, i) => ctx[i] === now);
   const latest = all[all.length - 1].date;
   if (same.length && daysBetween(same[same.length - 1].date, latest) <= 28) return { history: same, converted: false };
@@ -377,10 +397,29 @@ export function contextHistory(all, timeline, type) {
   // Only sessions after the last one in today's context (older ones are stale).
   const cut = same.length ? same[same.length - 1].date : "";
   const conv = all.filter((h, i) => h.date > cut && ctx[i] !== now).map((h) => {
-    const from = contextOn(timeline, h.date);
+    const from = ctxOf(h.date);
     return { ...h, sets: h.sets.map((x) => ({ ...x, load: Math.round(convertLoad(x.load, from, now) * 10) / 10 })) };
   });
   return { history: conv, converted: true };
+}
+
+// Context of each logged session from the day it was logged under (a
+// "— Tempo" day is the tempo context). id -> Map(date -> context). Sessions
+// on days without a mode aren't in the map; they fall back to the block
+// timeline.
+export function dayContexts(sets) {
+  const out = new Map();
+  for (const s of sets) {
+    const mode = s.day ? dayModeOf(String(s.day).replace(/ \(Override\)$/, "")) : null;
+    if (!mode) continue;
+    if (!out.has(s.id)) out.set(s.id, new Map());
+    out.get(s.id).set(s.date, typeOf(mode).context);
+  }
+  return out;
+}
+
+function ctxReader(dateCtx, timeline) {
+  return (date) => dateCtx?.get(date) ?? (timeline?.length ? contextOn(timeline, date) : "standard");
 }
 
 // Compact state for the AI coach: what the engine knows and decided.

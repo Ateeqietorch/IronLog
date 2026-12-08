@@ -11,6 +11,7 @@ import { tables } from "../data/sheets.js";
 import { readLog, readBodyweightHistory, writeBodyweight, deleteBodyweight, writeSession, dedupeLog, rowToObject, objectToRow } from "../data/log.js";
 import { checkIn, checkInDue, cleanWeights, summary as nutritionSummary } from "../engine/nutrition.js";
 import { sumItems } from "../engine/foods.js";
+import { PROGRAM_SEED } from "../data/seed-program.js";
 import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage, editProgram, storageFrom } from "../data/program.js";
 import { newTrial, applyTrials, recordSession, resolveTrial } from "../data/trials.js";
 import { buildSession, toRows, applyChanges, planOne } from "./session.js";
@@ -118,6 +119,7 @@ export async function boot({ fixture = null } = {}) {
     }).catch(() => {});
   }
   state.index = indexCatalog(mergeCatalogs(own, CURATED));
+  if (!fixture) seedProgram();
   if (!fixture) syncProgram();
 
   state.nutrition = { ...state.nutrition, ...ls.get(K.nutrition, {}) };
@@ -854,6 +856,31 @@ export function persistProgram(storage, { push = true } = {}) {
   ls.set(PROGRAM_AT, at);
   if (state.index) state.program = loadProgram(state.index);
   if (push) tables.upsert("Program", [{ key: "program", value: { exercises: storage.exercises, dayLabels: storage.dayLabels ?? {}, updatedAt: at } }]).catch(() => {});
+}
+
+// Install a program seed once per device (data/seed-program.js), keeping the
+// program it replaces so the Plan tab can put it back.
+const SEED_KEY = "il3:programSeed", BACKUP_KEY = "il3:programBackup";
+export function seedProgram(seed = PROGRAM_SEED) {
+  if (ls.get(SEED_KEY, null) === seed.id) return false;
+  const cur = readProgramStorage();
+  const already = cur.exercises && Object.keys(seed.exercises).every((k) => Array.isArray(cur.exercises[k]));
+  if (!already) {
+    if (cur.exercises && Object.keys(cur.exercises).length) ls.set(BACKUP_KEY, { exercises: cur.exercises, dayLabels: cur.dayLabels ?? {}, savedAt: new Date().toISOString() });
+    persistProgram(structuredClone({ exercises: seed.exercises, dayLabels: seed.dayLabels }));
+  }
+  ls.set(SEED_KEY, seed.id);
+  return !already;
+}
+export const hasProgramBackup = () => !!ls.get(BACKUP_KEY, null)?.exercises;
+export function restorePreviousProgram() {
+  const b = ls.get(BACKUP_KEY, null);
+  if (!b?.exercises) return false;
+  persistProgram({ exercises: b.exercises, dayLabels: b.dayLabels ?? {} });
+  ls.del(BACKUP_KEY);
+  if (state.session && !state.session.saved && !anyLoggedIn(state.session)) startDay(suggestNext(today()).day.key, { persist: false });
+  emit();
+  return true;
 }
 
 export async function syncProgram() {

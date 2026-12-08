@@ -170,7 +170,7 @@ function nowCard(s, e) {
   // fix shows the new words too.
   // Recomputed from the current rules too, so a fix applies to a workout
   // that's already open.
-  if (e.tempo && e.ex) e.tempo = tempoFor(e.ex, s.block?.type ?? "volume", { constraints: (state.constraints ?? []).filter((c) => !c.removed) }) ?? e.tempo;
+  if (e.tempo && e.ex) e.tempo = tempoFor(e.ex, s.block?.dayMode ?? s.block?.type ?? "volume", { constraints: (state.constraints ?? []).filter((c) => !c.removed) }) ?? e.tempo;
   const tTxt = e.tempo ? tempoText(e.tempo) : "";
   const tempoChip = e.tempo && !done ? `<button class="tempo-chip" id="tempo-btn" aria-label="Tempo ${esc(e.tempo.code)}: ${esc(tTxt)}"><i class="ti ti-metronome" aria-hidden="true"></i><b class="num">${esc(e.tempo.code)}</b><span>${esc(tTxt)}</span></button>` : "";
 
@@ -815,6 +815,6 @@ function tempoSheet() {
     <p class="review-txt">${esc(tempoText(t))}${e.plan?.technique ? " Myo-rep and partial reps after the last set use a normal pace." : ""}</p>
     <p class="review-txt">${esc(t.why)}</p>
     ${t.changed?.length ? `<p class="review-txt mut">Adjusted: ${esc(t.changed.join("; "))}.</p>` : ""}
-    <p class="review-txt mut">${t.mode === "block" ? "Tempo block: weights are compared only with sets at this same tempo, so lighter numbers here aren't a step back." : "Reps slowing down as you tire is fine. Keep the return controlled and the pause real; no bouncing."}</p>
+    <p class="review-txt mut">${t.mode === "block" ? "Tempo work: weights are compared only with sets at this same tempo, so lighter numbers here aren't a step back." : "Reps slowing down as you tire is fine. Keep the return controlled and the pause real; no bouncing."}</p>
     <button class="primary" id="tempo-ok"><i class="ti ti-check" aria-hidden="true"></i>Got it</button>`).querySelector("#tempo-ok").addEventListener("click", closeSheet);
 }

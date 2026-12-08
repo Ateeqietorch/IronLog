@@ -35,7 +35,7 @@ export function normalizeRows(rows, index, aliasDecisions = {}) {
     const rir = rpe == null || Number.isNaN(rpe) ? null : Math.max(0, 10 - rpe);
     const sides = Object.keys(w).filter((s) => n[s] != null);
     for (const side of sides) {
-      out.push({ date: String(r.date).slice(0, 10), id, side, setIndex: Math.max(0, Number(r.set) - 1 || 0), load: w[side], reps: n[side], rir });
+      out.push({ date: String(r.date).slice(0, 10), id, side, ...(r.day ? { day: String(r.day) } : {}), setIndex: Math.max(0, Number(r.set) - 1 || 0), load: w[side], reps: n[side], rir });
     }
   }
   out.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id) || a.side.localeCompare(b.side) || a.setIndex - b.setIndex);

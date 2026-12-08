@@ -1,9 +1,9 @@
 // History, Progress, Coach, and Settings (DESIGN-SPEC.md §4, §5.8, §5.9).
-import { state, setSettings, newBlock, deloadNow, updateSessionNotes, liveDirectives, removeDirective, addDirective, directives as resolved, planFor, suggestNext, today } from "./store.js";
+import { state, setSettings, newBlock, deloadNow, updateSessionNotes, liveDirectives, removeDirective, addDirective, directives as resolved, planFor, suggestNext, today, hasProgramBackup, restorePreviousProgram } from "./store.js";
 import { describeDirective, niceMuscleName } from "../engine/directives.js";
 import { GROWN, LANDMARKS, directSetsByWeek, weekOf, shiftWeek } from "../engine/volume.js";
 import { rirFor } from "../engine/block.js";
-import { PROGRAM_TYPES, TYPE_IDS, typeOf, suggestNextType } from "../engine/programs.js";
+import { PROGRAM_TYPES, TYPE_IDS, typeOf, suggestNextType, dayModeOf } from "../engine/programs.js";
 import { e1rm } from "../engine/model.js";
 import { esc, sheet, closeSheet, fmtDate, setHaptics, toast } from "./dom.js";
 import { isIOS, notifySupported, requestNotify, testAlert, runIosTimer } from "./rest.js";
@@ -187,7 +187,7 @@ export function renderProgress(root) {
 
   const seg = (v, label) => `<button data-view="${v}" aria-pressed="${planView === v}">${label}</button>`;
   const volToggle = `<div class="rows" style="margin-top:10px">${toggleRow("pl-secondary", "Include secondary muscles", "Last 7 days with half credit for muscles an exercise also works, against this week's targets", withSecondary)}</div>`;
-  const progDays = state.program.days.map((d) => `<div class="group-title">${esc(d.label)}</div><div class="rows">${d.exercises.map((e) => `<div class="row"><span>${esc(e.name)}</span><span class="r">${e.sets} × ${e.repRange[0]}–${e.repRange[1]}</span></div>`).join("")}</div>`).join("");
+  const progDays = state.program.days.map((d) => `<div class="group-title">${esc(d.label)}</div>${dayModeOf(d.key) ?? dayModeOf(d.label) ? `<div class="mut" style="font-size:13px;margin:0 16px 6px">${esc(typeOf(dayModeOf(d.key) ?? dayModeOf(d.label)).about)}</div>` : ""}<div class="rows">${d.exercises.map((e) => `<div class="row"><span>${esc(e.name)}</span><span class="r">${e.sets} × ${e.repRange[0]}–${e.repRange[1]}</span></div>`).join("")}</div>`).join("");
   const syncLine = state.programSync === "ok" ? "Saved to your sheet, so it's the same on every device." : state.programSync === "local" ? "Saved on this phone only: the sheet's Program tab needs the latest backend (see DEPLOY-BACKEND.md)." : "";
   const views = {
     plan: `${blockCard}${typeCard}
@@ -197,7 +197,8 @@ export function renderProgress(root) {
       <div class="group-title">Strength by exercise, most recent first</div><div class="rows">${lifts || `<div class="row">Log a workout to see your strength estimates.</div>`}</div>
       ${entries.length > 10 && !showAllLifts ? `<button class="link" id="pl-all" style="margin:8px 16px">Show all ${entries.length}</button>` : ""}`,
     program: `${syncLine ? `<div class="mut" style="font-size:13px;margin:8px 16px 0">${esc(syncLine)}</div>` : ""}${progDays}
-      <div class="prop-acts" style="margin-top:12px"><button class="secondary" id="pl-edit-prog" style="height:44px"><i class="ti ti-message-circle" aria-hidden="true"></i> Ask the coach to change it</button></div>`,
+      <div class="prop-acts" style="margin-top:12px"><button class="secondary" id="pl-edit-prog" style="height:44px"><i class="ti ti-message-circle" aria-hidden="true"></i> Ask the coach to change it</button></div>
+      ${hasProgramBackup() ? `<div class="prop-acts" style="margin-top:8px"><button class="secondary" id="pl-restore-prog" style="height:44px"><i class="ti ti-arrow-back-up" aria-hidden="true"></i> Restore my previous program</button></div>` : ""}`,
   };
   root.innerHTML = `<header class="p-head"><h1>Plan</h1>${gear}</header>
     <div class="seg" style="margin:4px 12px 6px" role="group" aria-label="Plan view">${seg("plan", "Plan")}${seg("progress", "Progress")}${seg("program", "Program")}</div>
@@ -205,6 +206,7 @@ export function renderProgress(root) {
   root.querySelectorAll("[data-view]").forEach((x) => x.addEventListener("click", () => { planView = x.dataset.view; renderProgress(root); }));
   root.querySelector("#pl-secondary")?.addEventListener("change", (ev) => { withSecondary = ev.target.checked; renderProgress(root); });
   root.querySelector("#pl-edit-prog")?.addEventListener("click", () => askAbout("Change my program: "));
+  root.querySelector("#pl-restore-prog")?.addEventListener("click", () => { if (confirm("Put back the program you had before the Strength/Tempo split? Your logged workouts stay as they are.")) { restorePreviousProgram(); toast("Previous program restored"); renderProgress(root); } });
   root.querySelector("#settings-btn").onclick = settingsSheet;
   root.querySelector("#pl-all")?.addEventListener("click", () => { showAllLifts = true; renderProgress(root); });
   root.querySelector("#pl-deload")?.addEventListener("click", () => { if (confirm("Start a deload week today? Same exercises, half the sets, easy effort.")) { deloadNow(); toast("Deload week started"); } });

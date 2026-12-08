@@ -107,7 +107,7 @@ export function deloadSignal({ musclePerf = {}, joints = [], date }) {
 export function blockLine(block, rir) {
   if (block.deload) return "Deload week · easy sets, half the volume";
   if (block.reentry) return `Re-entry week · ${rir} in the tank`;
-  const t = block.type && block.type !== "volume" ? `${typeOf(block.type).name} · ` : "";
+  const t = block.dayMode ? `${typeOf(block.dayMode).name} · ` : block.type && block.type !== "volume" ? `${typeOf(block.type).name} · ` : "";
   return `${t}Week ${block.week} of ${block.of} · ${rir} in the tank`;
 }
 
