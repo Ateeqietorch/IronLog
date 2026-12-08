@@ -221,8 +221,23 @@ function programPerExposure(program, index) {
 // Moves one set at a time toward the targets: adds go to isolation and
 // long-length exercises first (cheapest fatigue), removals come off the
 // slot with the most sets. Returns { sets: [n per slot], planned: {muscle: x} }.
+// Isolation work tops out at this many sets per exercise per session: past
+// it, a second exercise does more than a fifth or sixth set of the same one.
+export const ISO_MAX = 4;
+// At least this share of a muscle's sets today should come from a compound
+// (when the day has one for it), so extra sets don't all pile on isolation.
+export const COMPOUND_SHARE = 1 / 3;
+
 export function allocateSets(slots, desired, { min = 1, max = 5, patternCap = 6 } = {}) {
   const n = slots.map((s) => s.sets);
+  const maxOf = (s) => (s.ex?.kClass === "isolation" ? Math.min(max, ISO_MAX) : max);
+  const isCompound = (s) => s.ex && s.ex.kClass !== "isolation";
+  // Of the planned sets for muscle m, the share coming from compounds.
+  const compoundShare = (m) => {
+    let all = 0, comp = 0;
+    slots.forEach((s, i) => { const c = s.ex?.contributions?.[m] ?? 0; if (c >= 1) { all += n[i]; if (isCompound(s)) comp += n[i]; } });
+    return all ? comp / all : 1;
+  };
   // Sets already on a movement pattern (rows, presses…): adding past the
   // cap is pointless overlap, so additions stop there.
   const patternSets = (p) => slots.reduce((a, s, i) => a + (s.ex?.pattern === p ? n[i] : 0), 0);
@@ -238,11 +253,14 @@ export function allocateSets(slots, desired, { min = 1, max = 5, patternCap = 6 
     const candidates = [];
     for (const [m, g] of gaps) {
       if (g >= 0.75) {
-        const opts = slots.map((s, i) => [s, i]).filter(([s, i]) => s.ex && !s.locked && (s.ex.contributions?.[m] ?? 0) >= 1 && n[i] < max && patternSets(s.ex.pattern) < patternCap)
+        const opts = slots.map((s, i) => [s, i]).filter(([s, i]) => s.ex && !s.locked && (s.ex.contributions?.[m] ?? 0) >= 1 && n[i] < maxOf(s) && patternSets(s.ex.pattern) < patternCap)
           // don't push another muscle past the per-session cap or far over its target
           .filter(([s]) => Object.entries(s.ex.contributions).every(([o, c]) => o === m || ((cur[o] ?? 0) + c <= SESSION_CAP && (desired[o] == null || (cur[o] ?? 0) + c <= desired[o] + 3))));
         if (opts.length) {
-          opts.sort((a, b) => addScore(b[0]) - addScore(a[0]) || n[a[1]] - n[b[1]]);
+          // Isolation first (cheapest fatigue), unless the muscle's compound
+          // share would drop under a third: then the compound gets the set.
+          const needCompound = compoundShare(m) < COMPOUND_SHARE + 1e-9 && opts.some(([s]) => isCompound(s));
+          opts.sort((a, b) => (needCompound ? isCompound(b[0]) - isCompound(a[0]) : 0) || addScore(b[0]) - addScore(a[0]) || n[a[1]] - n[b[1]]);
           candidates.push({ g, m, i: opts[0][1], dir: 1 });
         }
       } else if (g <= -1.5) {
@@ -352,6 +370,27 @@ export function directSetsByWeek(sets, index) {
       x.sets += n;
       x.byExercise[c.id] = (x.byExercise[c.id] ?? 0) + n;
     }
+  }
+  return out;
+}
+
+// ── Day structure checks ───────────────────────────────────────────────────
+// A day should keep its main lifts: after swaps or stopped exercises, a day
+// that trains quads, chest or back only with isolation work is missing the
+// compound that carries most of the load. Returns plain-language gaps.
+const NEEDS_COMPOUND = [
+  ["quads", "a squat or leg press for quads"],
+  ["chest", "a press for chest"],
+  ["lats", "a pulldown, pull-up or row for back"],
+];
+export function dayGaps(day, index) {
+  const exs = (day.exercises ?? []).map((s) => (s.exerciseId ? index.byId.get(s.exerciseId) : null)).filter(Boolean);
+  const out = [];
+  for (const [m, what] of NEEDS_COMPOUND) {
+    const direct = exs.filter((e) => (e.contributions?.[m] ?? 0) >= 1);
+    if (!direct.length) continue;
+    const backOk = m === "lats" && exs.some((e) => e.kClass !== "isolation" && ((e.contributions?.["upper-back"] ?? 0) >= 1));
+    if (!direct.some((e) => e.kClass !== "isolation") && !backOk) out.push({ muscle: m, text: `No ${what} today, only isolation work` });
   }
   return out;
 }
