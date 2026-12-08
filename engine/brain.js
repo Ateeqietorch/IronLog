@@ -14,11 +14,11 @@
 // changes a number.
 import { daysBetween, defaultK } from "./model.js";
 import {
-  LANDMARKS, ADD_ON_OK, SESSION_CAP, EXPOSURE_MIN, volumeByDate, rollingWeek, exposuresPerWeek,
+  LANDMARKS, ADD_ON_OK, SESSION_CAP, EXPOSURE_MIN, volumeByDate, rollingWeek, exposuresPerWeek, dayGaps,
   muscleTargets, allocateSets, comparePerformance, primaryOnDay,
 } from "./volume.js";
 import { exerciseHistory, decide, effectiveRange, leverLabel } from "./progress.js";
-import { blockFor, rirFor, isFinalWeek, deloadSignal } from "./block.js";
+import { blockFor, rirFor, isFinalWeek, deloadSignal, deloadDates } from "./block.js";
 import { niceMuscleName as nice } from "./directives.js";
 import { typeOf, contextOn, convertLoad, typeRest, typeTechnique } from "./programs.js";
 import { tempoFor } from "./tempo.js";
@@ -149,7 +149,9 @@ export function planDay({
     const floorWeekly = t.level === "maintain" ? t.landmarks.MV : t.landmarks.MEV;
     const behindBy = floorWeekly - ((done7[m] ?? 0) + want + Math.max(0, t.freq - 1) * t.perSession);
     if (!block.deload && behindBy > 0.5 && !soreToday.has(m)) {
-      const add = Math.min(2, Math.round(behindBy));
+      // Another session for this muscle is coming this week: make up one set
+      // today and leave the rest to it, instead of crowding one exercise.
+      const add = Math.min(t.freq >= 1.5 ? 1 : 2, Math.round(behindBy));
       want += add;
       t.debt = add;
     }
@@ -201,6 +203,7 @@ export function planDay({
   // ── Levers per exercise ──────────────────────────────────────────────────
   const lastTrained = {};
   for (const sm of summaries) for (const [m, v] of Object.entries(sm.perMuscle)) if (v >= 1) lastTrained[m] = sm.date;
+  let blockTests = 0;
   const items = slotsIn.map((s, i) => {
     const ex = s.ex;
     const n = alloc.sets[i];
@@ -208,7 +211,8 @@ export function planDay({
     const prim = Object.entries(ex.contributions).filter(([, c]) => c >= 1).map(([m]) => m);
     const sore = prim.some((m) => soreToday.has(m));
     const lastHit = Math.min(...prim.map((m) => lastTrained[m] != null ? daysBetween(lastTrained[m], date) : 999));
-    const p = planExercise({ ex, slot: s.slot, nSets: n, date, sets: past, models, block, directives: dir, gymProfile, bodyweight, extraRir: sore ? 1 : 0, muscleGapDays: lastHit });
+    const p = planExercise({ ex, slot: s.slot, nSets: n, date, sets: past, models, block, directives: dir, gymProfile, bodyweight, extraRir: sore ? 1 : 0, muscleGapDays: lastHit, allowBlockTest: blockTests < BLOCK_TESTS_PER_SESSION });
+    if (p.blockTest) blockTests++;
     // A brand-new exercise starts with a calibration set; don't pile sets on it.
     if (p.decision.lever === "calibrate") p.sets = Math.min(n, Math.max(3, s.slot.sets ?? 3));
     return { key: i, ...s, ...p, sore };
@@ -218,9 +222,12 @@ export function planDay({
   const behind = new Set(Object.entries(targets).filter(([m, t]) => t.debt > 0 || (addOn && addOn.muscle === m)).map(([m]) => m));
   const isCompound = (it) => it.ex && it.ex.kClass !== "isolation";
   const lagScore = (it) => (it.ex && Object.entries(it.ex.contributions).some(([m, c]) => c >= 1 && (behind.has(m) || targets[m]?.level === "specialize")) ? 1 : 0);
+  // An add-on (extra work for a muscle today doesn't train) goes last, after
+  // the day's own exercises.
   const ordered = [
     ...items.filter(isCompound),
-    ...items.filter((it) => !isCompound(it)).map((it, j) => [it, j]).sort((a, b) => lagScore(b[0]) - lagScore(a[0]) || a[1] - b[1]).map(([it]) => it),
+    ...items.filter((it) => !isCompound(it) && !it.addOn).map((it, j) => [it, j]).sort((a, b) => lagScore(b[0]) - lagScore(a[0]) || a[1] - b[1]).map(([it]) => it),
+    ...items.filter((it) => !isCompound(it) && it.addOn),
   ];
   const isoOrig = items.filter((it) => !isCompound(it));
   const moved = ordered.filter((it) => !isCompound(it)).filter((it, j) => lagScore(it) && !it.addOn && isoOrig.indexOf(it) > j);
@@ -266,7 +273,8 @@ export function planDay({
 
   // ── Notes for "Checked before you start" ─────────────────────────────────
   if (block.deload) notes.push({ kind: "note", rule: "block", text: block.early ? "Deload week (started early): same exercises, half the sets, easy effort." : `Deload week after ${block.of} weeks of building: same exercises, half the sets, easy effort.` });
-  else if (block.reentry) notes.push({ kind: "note", rule: "block", text: "First week back after a break: a little lighter, sets end 3 reps short of failure, and set 1 of each exercise checks your strength." });
+  for (const g of dayGaps(day, index)) notes.push({ kind: "note", rule: "structure", muscle: g.muscle, text: `${g.text}. Swap one isolation exercise for a compound (Switch exercise → Permanent), or ask the coach.` });
+  if (block.deload) {} else if (block.reentry) notes.push({ kind: "note", rule: "block", text: "First week back after a break: a little lighter, sets end 3 reps short of failure, and set 1 of each exercise checks your strength." });
   for (const [m, t] of Object.entries(targets)) {
     if (!(t.debt > 0) || !desired[m]) continue;
     const it = ordered.find((x) => x.ex && (x.ex.contributions?.[m] ?? 0) >= 1 && x.slotIndex !== -1);
@@ -311,7 +319,12 @@ const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 // One exercise's numbers for today: effort target, rep range, lever and sets.
 // Used by planDay and whenever a single exercise is re-planned (a switch, an
 // added exercise, a set-count change from the coach).
-export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, directives = {}, gymProfile = null, bodyweight = null, extraRir = 0, muscleGapDays = null }) {
+// Block test sets per session: at most this many exercises run one, so the
+// first week of a block isn't a string of near-failure sets. The rest test
+// at their next appearance in weeks 1–2.
+export const BLOCK_TESTS_PER_SESSION = 2;
+
+export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, directives = {}, gymProfile = null, bodyweight = null, extraRir = 0, muscleGapDays = null, allowBlockTest = true }) {
   const dir = directives;
   const rir = rirFor(block, ex, (dir.effortOffset ?? 0) + extraRir);
   const type = block?.type ?? dir.programType ?? "volume";
@@ -323,13 +336,18 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   // block (week 1), after 17+ days away from it, or when you or the coach
   // ask for one (directives.calibrate: true, or a list of exercise ids).
   const lastDate = all[all.length - 1]?.date ?? null;
-  const firstInBlock = !block.deload && block.week === 1 && block.start && lastDate && lastDate < block.start;
+  // Due for this block's test: weeks 1–2, and no session of it in this
+  // block has had one yet (a test shows as a rated set 1 followed by more).
+  const inBlock = block.start ? all.filter((h) => h.date >= block.start) : [];
+  const tested = inBlock.some((h) => h.sets.length > 1 && h.sets[0]?.rir != null);
+  const firstInBlock = allowBlockTest && !block.deload && block.week <= 2 && block.start && lastDate && !tested;
   const longGap = lastDate && daysBetween(lastDate, date) > 16;
   const asked = dir.calibrate === true || (Array.isArray(dir.calibrate) && dir.calibrate.includes(ex.id));
   const decision = decide({
     ex, history, model, repRange, rir, sets: nSets ?? slot?.sets ?? 3, date, gymProfile, bodyweight, policy: dir.progression ?? "balanced",
     techniques: dir.techniques ?? {}, finalWeek: isFinalWeek(block), deload: block.deload, muscleGapDays,
     calibrate: !!(firstInBlock || longGap || asked || converted),
+    skipDates: deloadDates(sets.filter((s) => s.date < date).map((s) => s.date), { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom }),
   });
   let decision2 = decision;
   if (converted && decision.lever !== "calibrate") {
@@ -342,7 +360,7 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   if (tech) decision2 = { ...decision2, reason: { ...decision2.reason, technique: tech }, text: `${decision2.text ?? ""} ${typeOf(type).name} block: ${tech === "myo-reps" ? "myo-reps" : "long-length partials"} after the last set.`.trim() };
   const tempo = tempoFor(ex, type, { constraints: dir.constraints ?? [], technique: tech ?? decision2.reason?.technique ?? null });
   const restSec = typeRest(type, ex);
-  return { sets: decision2.sets?.length ?? nSets ?? slot?.sets ?? 3, rir, repRange, decision: decision2, history: history.slice(-3), label: leverLabel(decision2), tempo, restSec, programType: type };
+  return { blockTest: !!(firstInBlock && decision2.reason?.test), sets: decision2.sets?.length ?? nSets ?? slot?.sets ?? 3, rir, repRange, decision: decision2, history: history.slice(-3), label: leverLabel(decision2), tempo, restSec, programType: type };
 }
 
 // History an exercise is progressed from: sessions done in the same context

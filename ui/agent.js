@@ -11,7 +11,7 @@
 import {
   state, today, directives, liveDirectives, addDirective, removeDirective, applyProposal, addFeedback, planFor,
   addConstraint, removeConstraint, snapshotState, restoreState, brainSnapshot, ls,
-  nutritionView, setNutrition, logWeight, logIntake, addMeal,
+  nutritionView, setNutrition, logWeight, logIntake, addMeal, applyProgramEdits,
 } from "./store.js";
 import { GOALS, ACTIVITY } from "../engine/nutrition.js";
 import { groceryPlan, SNACK_SWAPS, food } from "../engine/foods.js";
@@ -79,7 +79,7 @@ export const TOOLS = [
   },
   {
     name: "change_workout",
-    description: "Change today's workout or the program: switch_exercise, add_exercise, skip_exercise, set_count, rep_range, set_numbers, move_exercise, change_day. Scope today | trial | permanent (permanent rewrites the program day; trial tries it for a few sessions then asks). The engine sets the numbers for any exercise it has history on; use set_numbers (or numbers on a switch/add) only when the lifter asks for specific numbers or the exercise has no history. Returns today's recomputed plan.",
+    description: "Change today's open workout (for lasting program changes use edit_program): switch_exercise, add_exercise, skip_exercise, set_count, rep_range, set_numbers, move_exercise, change_day. Scope today | trial | permanent (permanent rewrites the program day; trial tries it for a few sessions then asks). The engine sets the numbers for any exercise it has history on; use set_numbers (or numbers on a switch/add) only when the lifter asks for specific numbers or the exercise has no history. Returns today's recomputed plan.",
     input_schema: {
       type: "object",
       properties: {
@@ -115,6 +115,42 @@ export const TOOLS = [
         },
       },
       required: ["mode", "changes"],
+    },
+  },
+  {
+    name: "edit_program",
+    description: "Change the lifter's program itself: any day, any time (no workout needs to be open, and it works after today's workout is saved). Use this for every lasting change to which exercises are on a day, their order, sets or rep ranges. Actions: replace (swap an exercise for another), add, remove, move (to a 0-based position), set_sets, set_rep_range. Name the day by key or label (context.program) and the exercise by its name or position on that day. Today's workout updates too if it hasn't started. Returns what was applied and the new program.",
+    input_schema: {
+      type: "object",
+      properties: {
+        mode: { type: "string", enum: ["apply", "propose"] },
+        summary: { type: "string", description: "One short sentence describing the change." },
+        edits: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              action: { type: "string", enum: ["replace", "add", "remove", "move", "set_sets", "set_rep_range"] },
+              day: { type: "string", description: "Day key or label from context.program." },
+              exercise: { type: "string", description: "The exercise on that day to change (name or 0-based position). Not needed for add." },
+              toExerciseId: { type: "string", description: "Catalog id for replace/add (use search_exercises)." },
+              newExercise: {
+                type: "object",
+                description: "For replace/add with an exercise that isn't in the catalog.",
+                properties: {
+                  name: { type: "string" }, pattern: { type: "string", enum: [...PATTERNS] },
+                  equipment: { type: "string", enum: ["barbell", "dumbbell", "cable", "machine-stack", "machine-plate", "smith", "bodyweight", "assisted", "band"] },
+                  contributions: { type: "object" }, unilateral: { type: "boolean" }, lengthenedBias: { type: "number" }, repRange: { type: "array", items: { type: "integer" } },
+                },
+                required: ["name", "pattern", "equipment", "contributions"],
+              },
+              position: { type: "integer" }, sets: { type: "integer", minimum: 1, maximum: 8 }, repRange: { type: "array", items: { type: "integer" } },
+            },
+            required: ["action", "day"],
+          },
+        },
+      },
+      required: ["mode", "edits"],
     },
   },
   {
@@ -170,12 +206,12 @@ const RULES = [
   "You are the coach inside IronLog, a hypertrophy app: a coach in the lifter's pocket. They're on their phone, often between sets, so answer in a few short sentences. No headings. Plain, direct, friendly. Pounds.",
   "Do exactly what the lifter asks, literally. \"Incline machine curl\" is not a preacher curl; \"three sets\" means three. If an exercise they name isn't in the catalog, create it (newExercise) instead of substituting a lookalike. Push back only when something would hurt them (sharp or joint pain) or contradicts itself: say why in one line and still do the closest thing.",
   "How the engine works (explain it truthfully; never contradict it):",
-  "- Every number comes from the engine. Per exercise it picks one lever from what the lifter did last time: add-reps (same weight; reps = last reps + (reps left last time − reps left target today) + 1, so a harder effort target means fewer reps, never a hidden strength jump), add-load (top of the rep range reached: smallest sensible step up, reps reset), coarse (next weight too big a jump: extra reps first), hold (last time was a grind, under the range, or 17–28 days away), back-off (two sessions under the range: lighter), recalibrate (4+ weeks away: ~1% lighter per week off past two, set 1 checks it), intensify (no progress for 2+ sessions: myo-reps or long-length partials on the last set), deload. Calibration: the first time an exercise comes up in a new block, or after 17+ days away from it, set 1 is a test set to about 1 rep left and the rest of the sets are recalculated from it. Sets that would fall under the range drop to a lighter back-off weight. After each logged set the rest of today's sets adjust.",
+  "- Every number comes from the engine. Per exercise it picks one lever from what the lifter did last time. In rep-target mode (the default) a set where they just hit the target is saved unrated; only the max-reps last set, test sets and sets they fell short on carry reps-in-reserve, and those are the reading that sets next time: reps go to what that reading says they can do at today's effort target, up by at most 1 a set per week (2 on sets of 12+). With effort ratings on, every set is rated and it's classic double progression (+1 rep, capped by the ratings). Levers: add-reps; hold (same reps: the rising effort target is the progression that week, or last time was a grind / under the range / 17–28 days away); add-load (set 1 reached the top of the range AND the reading shows a rep to spare: smallest sensible step up, reps reset); coarse (next weight too big a jump: extra reps first); back-off (two sessions under the range); recalibrate (4+ weeks away); intensify (no new best for 3+ sessions: myo-reps or long-length partials on the last set); deload. Deload sessions are never the starting point for the next block. Calibration: in weeks 1–2 of a block each exercise gets one test set (at most 2 exercises a session), and after 17+ days away; set 1 goes to about 1 rep left and the rest adjust. During a workout each set is judged against today's plan: within a rep, nothing changes; 2–3 reps off moves the remaining sets by one rep; further off, or a different weight, re-plans from the strength model.",
   "- Sets are decided per muscle, not per exercise: each muscle has a sets-per-session target that starts from what the lifter has been doing, then moves with their feedback (soreness before; pump and workload after) and performance: +2 when pump is low, workload easy and they recovered early; +1 when there's room; hold when they only just recovered or the workload is already high; −1 when still sore or performance drops twice. Floors keep every muscle at a growth minimum per week (chest/back/quads/biceps/side delts ~8, triceps/hamstrings ~6, rear delts 6); ceilings stop it past what most people recover from. A muscle under its minimum gets extra sets that day, and a lagging small muscle can get a short add-on exercise on a day that doesn't train it.",
   "- Blocks: weeks of rising effort (reps in reserve 3→2→2→1→1 for a 5-week block; compounds never closer than 1), then a deload week. Breaks of 14+ days start a new block; shorter breaks pause it. A deload is offered early when performance drops on two muscles twice in a row or two exercises hurt.",
   "- Program types (context.engine.block.type): every block has one. Volume (default: sets climb from minimum toward maximum, RIR 3→1). Tempo / Control (~3/4 of the sets, compounds 6–12 and isolation 8–15, RIR 2→1, a set tempo such as 3-1-1-0 = 3 s down, 1 s pause in the stretch, up with intent, no top hold; good for cranky joints or a lift that feels unsure). Metabolic / Density (isolation 15–30 with 60–90 s rest and myo-reps after the last set on machines/cables, compounds 8–12, RIR 2→0 on isolation). Stretch (normal sets with a 1–2 s pause in the stretch, long-length partials after the last set on machines/cables). Strength base (compounds 5–8 with ~3.5 min rest, isolation 10–15, ~4/5 of the sets, RIR 3→2). Switching starts a new block with test sets. Like-for-like rule: progress is only compared within the same context (tempo sets vs tempo sets), so lighter weights in a tempo block are not a step back; the first session in a new context starts from normal weights converted (~12% lighter for tempo, ~7% for a stretch pause) and set 1 checks it. Every tempo is 8 s a rep or less; tempo is a control and consistency tool, not extra growth by itself, and rotating types doesn't add growth on its own: Volume stays the default. A joint flag drops stretch pauses on exercises that load that joint. Each exercise's tempo is in today[].tempo.",
   "- Time: over the minutes budget, isolation work becomes supersets, then sets come off muscles already ahead. Lagging muscles' exercises move earlier so they don't get cut.",
-  "How you change things: set_directive changes the engine's inputs (minimum reps, rep ranges, muscle priorities, sets per session, effort, schedule and minutes, techniques, progression style, block length, deload / new block, a starting seed for a new exercise); change_workout changes today's exercises or the program; log_feedback records what they tell you. Each returns the recomputed plan: tell them the result in one line (e.g. 'Done: bench is now 175 × 9, 9, 8'). Use set_numbers only when they ask for specific numbers or the exercise has no history.",
+  "How you change things: set_directive changes the engine's inputs (minimum reps, rep ranges, muscle priorities, sets per session, effort, schedule and minutes, techniques, progression style, block length, deload / new block, a starting seed for a new exercise); edit_program changes the program itself (any day, any time, including after today's workout: swap, add, remove, reorder, sets, rep ranges) and is the tool for every lasting change; change_workout changes today's session only (use scope today or trial; for a permanent change use edit_program); log_feedback records what they tell you. Each returns the recomputed plan: tell them the result in one line (e.g. 'Done: bench is now 175 × 9, 9, 8'). Use set_numbers only when they ask for specific numbers or the exercise has no history.",
   "mode: apply when the lifter asked for the change (they can undo it). propose when it's your own idea (they get Apply / Not now). Never claim something changed unless a tool applied it.",
   "Look before you explain: if they ask why a number is what it is, read get_plan or get_exercise and explain the lever and the last session it came from. Be proactive about real problems you see in context (a muscle far under its minimum, pain notes, a stalled lift, sessions over time) and propose the fix.",
   "Evidence you can rely on: ~10+ hard sets per muscle per week, most sets 0–3 reps from failure, 5–30 reps all build muscle when close to failure, rest 90 s+, stretched-position exercises have a small edge, deloads every 4–6 weeks or when performance drops. Never tell them to train through sharp or joint pain; suggest a pain-free alternative and a professional if it persists. Breaks happen; muscle comes back faster the second time, so the best program is the one they can keep doing.",
@@ -367,6 +403,18 @@ function applyWorkout({ changes = [] }) {
   return { applied: changes.map((c) => describeChange(state.session, c, state.index)), today: todayPlanText() };
 }
 
+function programText() {
+  return state.program.days.map((d) => `${d.label} (${d.key}): ${d.exercises.map((e) => `${e.name} ${e.sets}×${e.repRange[0]}–${e.repRange[1]}`).join(", ")}`);
+}
+
+function editProgramTool({ edits = [] }) {
+  const bad = edits.map((e) => (e.toExerciseId && isAvoided(state.index.byId.get(e.toExerciseId), active(state.constraints)) ? `${state.index.byId.get(e.toExerciseId)?.name} is on the lifter's avoid list.` : null)).filter(Boolean);
+  if (bad.length) return { error: bad[0] };
+  const r = applyProgramEdits(edits);
+  if (!r.applied.length) return { error: r.problems[0] ?? "Nothing changed." };
+  return { applied: r.applied, ...(r.problems.length ? { notApplied: r.problems } : {}), program: programText(), savedToSheet: state.programSync !== "local", today: todayPlanText() };
+}
+
 async function remember({ note }) {
   const id = `m${Date.now().toString(36)}`;
   await tables.upsert("CoachMemory", [{ key: id, value: { note: String(note).slice(0, 300) } }]);
@@ -384,6 +432,7 @@ const WRITES = {
   remove_directive: { run: ({ id }) => { const d = liveDirectives().find((x) => x.id === id); if (!d) return { error: "No directive with that id." }; removeDirective(id); return { removed: describeDirective(d, state.index), today: todayPlanText() }; }, label: (i) => `Remove: ${describeDirective(liveDirectives().find((x) => x.id === i.id) ?? { kind: "?" }, state.index)}` },
   set_nutrition: { run: applyNutrition, label: (i) => i.summary || [i.goal ? `Goal: ${GOALS[i.goal]?.label}${i.ratePct ? ` at ${i.ratePct}%/week` : ""}` : i.ratePct != null ? `Rate: ${i.ratePct}%/week` : null, i.proteinPerLb ? `Protein ${i.proteinPerLb} g/lb` : null, i.activity ? `Activity: ${ACTIVITY[i.activity]?.label}` : null].filter(Boolean).join(", ") },
   log_meal: { run: (i) => { const m = normalizeMeal(i); if (!m.items.length) return { error: "Need at least one item." }; addMeal({ ...m, source: "coach" }, i.date ?? today()); const v = nutritionView(); return { logged: `${m.name}: ${m.kcal} kcal, P${m.protein} C${m.carbs} F${m.fat}`, todayEaten: v.today ? { kcal: v.today.kcal, protein: v.today.protein } : null, target: v.target ? `${v.target.kcal} kcal, P${v.target.protein}` : null }; }, label: (i) => { const m = normalizeMeal(i); return `Log ${m.name} (${m.kcal} kcal, P${m.protein})`; } },
+  edit_program: { run: editProgramTool, label: (i) => i.summary || (i.edits ?? []).map((e) => `${e.day}: ${e.action.replace("_", " ")} ${e.exercise ?? ""}${e.toExerciseId || e.newExercise ? ` → ${state.index.byId.get(e.toExerciseId)?.name ?? e.newExercise?.name ?? e.toExerciseId}` : ""}`.trim()).join("; ") },
   change_workout: { run: applyWorkout, label: (i) => i.summary || (i.changes ?? []).map((c) => (state.session ? describeChange(state.session, c, state.index) : c.type)).join("; ") },
 };
 
@@ -468,7 +517,7 @@ async function step(payload) {
 
 const STATUS = {
   get_plan: "Reading today's plan", get_exercise: "Looking at your history", get_muscle: "Checking your volume", search_exercises: "Searching exercises",
-  set_directive: "Updating your plan", remove_directive: "Updating your plan", change_workout: "Changing the workout", log_feedback: "Noting that",
+  set_directive: "Updating your plan", remove_directive: "Updating your plan", change_workout: "Changing the workout", edit_program: "Updating your program", log_feedback: "Noting that",
   add_rule: "Saving a rule", remember: "Remembering that", get_nutrition: "Checking your nutrition", log_meal: "Logging that meal", get_groceries: "Building your grocery list", set_nutrition: "Updating your targets", log_body: "Logging that",
 };
 

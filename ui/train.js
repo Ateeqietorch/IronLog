@@ -44,14 +44,15 @@ export function amrapSet(e, si) {
 }
 // Reps left, worked out from what you did instead of asked. As far as you
 // could: 0 on isolation, 1 on compounds (stop before form breaks). Fell
-// short of the target: you ran out, so 0. Hit it: the plan's number.
+// short of the target: you ran out, so 0. Hit it: unknown, so nothing is
+// saved. Saving the plan's number there made the engine believe reps you
+// never rated and overshoot the next week's numbers.
 export function inferRir(e, si, reps) {
   const p = e?.plan?.sets?.[si];
-  const planned = p?.rir ?? e?.plan?.reason?.rir ?? 2;
   const n = typeof reps === "object" ? Math.min(reps.L, reps.R) : Number(reps);
   if (amrapSet(e, si)) return e.ex?.kClass === "isolation" ? 0 : 1;
   if (p && n < p.reps) return 0;
-  return planned;
+  return null;
 }
 
 const effortChips = (attr, rir) => EFFORT.map((b) => `<button class="chip effort" data-${attr}="${b.id}" aria-pressed="${bucketOf(rir) === b.id}" aria-label="${b.label}: ${b.hint}">${b.label}</button>`).join("");
@@ -175,7 +176,7 @@ function nowCard(s, e) {
 
   const rows = Array.from({ length: e.sets }, (_, i) => {
     const l = e.logged.find((x) => x.index === i);
-    if (l) return `<button class="set done" data-edit="${i}"><i class="ti ti-circle-check" aria-hidden="true"></i><span>${fmt(l.load)} × ${repsText(l.reps)}</span><span class="right">${rateEffort() ? `${l.rir} left` : ""}</span></button>`;
+    if (l) return `<button class="set done" data-edit="${i}"><i class="ti ti-circle-check" aria-hidden="true"></i><span>${fmt(l.load)} × ${repsText(l.reps)}</span><span class="right">${rateEffort() && l.rir != null ? `${l.rir} left` : ""}</span></button>`;
     const p = e.plan?.sets?.[i];
     const txt = p ? `${fmt(p.load)} × ${p.reps}` : "—";
     if (i === e.logged.length) return `<div class="set now${p?.adjusted ? " adjusted" : ""}"><i class="ti ti-player-play" aria-hidden="true"></i><span>${txt}</span><span class="right">${!rateEffort() && amrapSet(e, i) ? "Now · max reps" : p?.test ? "Test · 1 left" : "Now"}</span></div>`;
@@ -190,7 +191,7 @@ function nowCard(s, e) {
   const amrap = repsMode && amrapSet(e, si);
   const btnLabel = manualFirst ? `Enter set 1` : repsMode ? (amrap ? "Log my reps" : `Done: ${t.reps} reps`) : chosenRir === plannedRir ? "Done as planned" : `Log set ${si + 1}`;
   const effortBlock = repsMode
-    ? `<div class="label">${amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop. Got a different number? Tap “Edit”.`}</div>`
+    ? `<div class="label">${manualFirst ? `Pick a weight you could do about ${e.slot?.repRange?.[1] ?? t.reps} times with 2–3 left, then enter what you did. The rest of today is set from it.` : amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop. Got a different number? Tap “Edit”.`}</div>`
     : `<div class="label">How close to failure? <span class="mut">(rate right after the last rep)</span></div>
     <div class="chips" role="group" aria-label="How close to failure">${chips}</div>`;
 
@@ -214,7 +215,7 @@ function nowCard(s, e) {
     <div class="units"><span style="min-width:120px">${unitsFor(e.ex)}</span><span>reps</span></div>`}
     ${tempoChip}
     ${lastTimeRow(s, e)}
-    ${reasonText ? `<button class="reason" id="why"><i class="ti ${icon}" aria-hidden="true"></i><span>${esc(reasonText)}</span></button>` : ""}
+    ${reasonText && !manualFirst ? `<button class="reason one" id="why" aria-label="Why these numbers: ${esc(reasonText)}"><i class="ti ${icon}" aria-hidden="true"></i><span>${manualFirst ? "" : "<b>Why:</b> "}${esc(reasonText)}</span><i class="ti ti-chevron-right more" aria-hidden="true"></i></button>` : ""}
     ${technique}
     ${techniquePending(e) ? techCard(e) : e.techDone && done ? `<button class="ex-note" id="tech-edit" aria-label="Change ${esc(techniqueText(e))}"><i class="ti ti-bolt" aria-hidden="true"></i><span>${esc(techniqueText(e))}</span></button>` : ""}
     ${done ? "" : sorenessAsk(s, e)}
@@ -280,7 +281,8 @@ const setText = (x) => `${x.weight || "—"} × ${x.reps || "—"}`;
 
 function lastTimeRow(s, e) {
   const last = pastFor(s, e, 1)[0];
-  if (!last) return `<div class="last none"><i class="ti ti-history" aria-hidden="true"></i><span>No earlier sets logged for this one</span></div>`;
+  // No history: the reason line under it already says so.
+  if (!last) return "";
   return `<button class="last" id="last-btn" aria-label="See what you did last time"><i class="ti ti-history" aria-hidden="true"></i><span><b>Last time</b> · ${esc(fmtDate(last.date))} · ${esc(last.sets.map(setText).join(", "))}</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>`;
 }
 
@@ -736,7 +738,8 @@ function whySheet() {
   if (e.lever && LEVER_WHY[e.lever]) lines.push(`<b>${esc(e.label ?? e.lever)}:</b> ${esc(LEVER_WHY[e.lever])}`);
   if (r?.range) lines.push(`Rep range ${r.range[0]}–${r.range[1]}, ${r.rir} rep${r.rir === 1 ? "" : "s"} left in the tank${s.block ? ` (week ${s.block.week} of ${s.block.of}${s.block.deload ? ", deload" : ""})` : ""}.`);
   else if (r?.aimReps) lines.push(`Target: ${r.aimReps} reps with ${r.rir} left, at the closest load you can make.`);
-  if (r?.e1rm) lines.push(`Strength estimate: <b>${Math.round(r.e1rm)} lb</b>. It's used to pick the weight when the load changes and to adjust the rest of today's sets after each one.`);
+  if (r?.e1rm) lines.push(`Strength estimate: <b>${Math.round(r.e1rm)} lb</b>. It's only used to pick a new weight when the load changes.`);
+  lines.push("During the workout each set is judged against today's plan: within a rep, nothing changes; 2–3 reps over or under moves the rest by one rep. Your last set (max reps) is what sets next week's numbers.");
   const plan = state.plan;
   if (plan && e.ex) {
     const ms = Object.entries(e.ex.contributions).filter(([m, c]) => c >= 1 && plan.muscles[m]).map(([m]) => [m, plan.muscles[m]]);

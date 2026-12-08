@@ -221,8 +221,23 @@ function programPerExposure(program, index) {
 // Moves one set at a time toward the targets: adds go to isolation and
 // long-length exercises first (cheapest fatigue), removals come off the
 // slot with the most sets. Returns { sets: [n per slot], planned: {muscle: x} }.
+// Isolation work tops out at this many sets per exercise per session: past
+// it, a second exercise does more than a fifth or sixth set of the same one.
+export const ISO_MAX = 4;
+// At least this share of a muscle's sets today should come from a compound
+// (when the day has one for it), so extra sets don't all pile on isolation.
+export const COMPOUND_SHARE = 1 / 3;
+
 export function allocateSets(slots, desired, { min = 1, max = 5, patternCap = 6 } = {}) {
   const n = slots.map((s) => s.sets);
+  const maxOf = (s) => (s.ex?.kClass === "isolation" ? Math.min(max, ISO_MAX) : max);
+  const isCompound = (s) => s.ex && s.ex.kClass !== "isolation";
+  // Of the planned sets for muscle m, the share coming from compounds.
+  const compoundShare = (m) => {
+    let all = 0, comp = 0;
+    slots.forEach((s, i) => { const c = s.ex?.contributions?.[m] ?? 0; if (c >= 1) { all += n[i]; if (isCompound(s)) comp += n[i]; } });
+    return all ? comp / all : 1;
+  };
   // Sets already on a movement pattern (rows, presses…): adding past the
   // cap is pointless overlap, so additions stop there.
   const patternSets = (p) => slots.reduce((a, s, i) => a + (s.ex?.pattern === p ? n[i] : 0), 0);
@@ -238,11 +253,14 @@ export function allocateSets(slots, desired, { min = 1, max = 5, patternCap = 6 
     const candidates = [];
     for (const [m, g] of gaps) {
       if (g >= 0.75) {
-        const opts = slots.map((s, i) => [s, i]).filter(([s, i]) => s.ex && !s.locked && (s.ex.contributions?.[m] ?? 0) >= 1 && n[i] < max && patternSets(s.ex.pattern) < patternCap)
+        const opts = slots.map((s, i) => [s, i]).filter(([s, i]) => s.ex && !s.locked && (s.ex.contributions?.[m] ?? 0) >= 1 && n[i] < maxOf(s) && patternSets(s.ex.pattern) < patternCap)
           // don't push another muscle past the per-session cap or far over its target
           .filter(([s]) => Object.entries(s.ex.contributions).every(([o, c]) => o === m || ((cur[o] ?? 0) + c <= SESSION_CAP && (desired[o] == null || (cur[o] ?? 0) + c <= desired[o] + 3))));
         if (opts.length) {
-          opts.sort((a, b) => addScore(b[0]) - addScore(a[0]) || n[a[1]] - n[b[1]]);
+          // Isolation first (cheapest fatigue), unless the muscle's compound
+          // share would drop under a third: then the compound gets the set.
+          const needCompound = compoundShare(m) < COMPOUND_SHARE + 1e-9 && opts.some(([s]) => isCompound(s));
+          opts.sort((a, b) => (needCompound ? isCompound(b[0]) - isCompound(a[0]) : 0) || addScore(b[0]) - addScore(a[0]) || n[a[1]] - n[b[1]]);
           candidates.push({ g, m, i: opts[0][1], dir: 1 });
         }
       } else if (g <= -1.5) {
@@ -279,6 +297,15 @@ export function perfIndex(sets, k = 30) {
 
 export function comparePerformance(prev, cur, k = 30) {
   if (!prev?.sets?.length || !cur?.sets?.length) return null;
+  // Rated sets (the max-reps last set, test sets, sets you rated) are the
+  // honest reading. When both sessions have one, compare those: reps the
+  // plan handed you and you simply hit aren't progress on their own.
+  const ratedA = prev.sets.filter((s) => s.rir != null), ratedB = cur.sets.filter((s) => s.rir != null);
+  if (ratedA.length && ratedB.length && (ratedA.length < prev.sets.length || ratedB.length < cur.sets.length)) {
+    const fresh = (s) => s.load * (1 + (s.reps + Math.min(2, Math.max(0, s.rir))) / k) / 0.975 ** (s.setIndex ?? 0);
+    const r = Math.max(...ratedB.map(fresh)) / Math.max(...ratedA.map(fresh)) - 1;
+    return r >= 0.01 ? 1 : r <= -0.025 ? -1 : 0;
+  }
   const a = [...prev.sets].sort((x, y) => x.setIndex - y.setIndex), b = [...cur.sets].sort((x, y) => x.setIndex - y.setIndex);
   if (a[0].load === b[0].load) {
     const n = Math.min(a.filter((s) => s.load === a[0].load).length, b.filter((s) => s.load === b[0].load).length);
@@ -300,3 +327,70 @@ export function median(xs) {
 }
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const stripUndef = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
+
+// ── Direct working sets per calendar week ──────────────────────────────────
+// A plain count, separate from the fractional model above: one set of an
+// exercise counts 1 for every muscle it trains as a prime mover
+// (contribution ≥ 1) and 0 for muscles it only hits indirectly. Every logged
+// working set counts, whatever its reps in reserve. Unilateral work counts
+// once per set, not once per side. Weeks run Monday to Sunday.
+export function weekOf(date) {
+  const t = Date.parse(String(date).slice(0, 10) + "T00:00:00Z");
+  const dow = (new Date(t).getUTCDay() + 6) % 7;
+  return new Date(t - dow * 864e5).toISOString().slice(0, 10);
+}
+
+export function shiftWeek(week, n) {
+  return new Date(Date.parse(week + "T00:00:00Z") + n * 7 * 864e5).toISOString().slice(0, 10);
+}
+
+// Returns Map(weekStart -> { [muscle]: { sets, byExercise: { [id]: n } } }).
+export function directSetsByWeek(sets, index) {
+  // Per exercise per day: two-sided sets count each, one-sided sets count
+  // the busier side (L and R logged for the same set are one set).
+  const perDay = new Map();
+  for (const s of sets) {
+    const k = `${s.date}|${s.id}`;
+    const c = perDay.get(k) ?? { date: s.date, id: s.id, both: 0, L: 0, R: 0 };
+    if (s.side === "L" || s.side === "R") c[s.side] += 1; else c.both += 1;
+    perDay.set(k, c);
+  }
+  const out = new Map();
+  for (const c of perDay.values()) {
+    const ex = index.byId.get(c.id);
+    if (!ex) continue;
+    const n = c.both + Math.max(c.L, c.R);
+    if (!n) continue;
+    const wk = weekOf(c.date);
+    if (!out.has(wk)) out.set(wk, {});
+    const w = out.get(wk);
+    for (const [m, f] of Object.entries(ex.contributions ?? {})) {
+      if (f < 1) continue;
+      const x = (w[m] ??= { sets: 0, byExercise: {} });
+      x.sets += n;
+      x.byExercise[c.id] = (x.byExercise[c.id] ?? 0) + n;
+    }
+  }
+  return out;
+}
+
+// ── Day structure checks ───────────────────────────────────────────────────
+// A day should keep its main lifts: after swaps or stopped exercises, a day
+// that trains quads, chest or back only with isolation work is missing the
+// compound that carries most of the load. Returns plain-language gaps.
+const NEEDS_COMPOUND = [
+  ["quads", "a squat or leg press for quads"],
+  ["chest", "a press for chest"],
+  ["lats", "a pulldown, pull-up or row for back"],
+];
+export function dayGaps(day, index) {
+  const exs = (day.exercises ?? []).map((s) => (s.exerciseId ? index.byId.get(s.exerciseId) : null)).filter(Boolean);
+  const out = [];
+  for (const [m, what] of NEEDS_COMPOUND) {
+    const direct = exs.filter((e) => (e.contributions?.[m] ?? 0) >= 1);
+    if (!direct.length) continue;
+    const backOk = m === "lats" && exs.some((e) => e.kClass !== "isolation" && ((e.contributions?.["upper-back"] ?? 0) >= 1));
+    if (!direct.some((e) => e.kClass !== "isolation") && !backOk) out.push({ muscle: m, text: `No ${what} today, only isolation work` });
+  }
+  return out;
+}

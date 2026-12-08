@@ -11,7 +11,7 @@ import { tables } from "../data/sheets.js";
 import { readLog, readBodyweightHistory, writeBodyweight, deleteBodyweight, writeSession, dedupeLog, rowToObject, objectToRow } from "../data/log.js";
 import { checkIn, checkInDue, cleanWeights, summary as nutritionSummary } from "../engine/nutrition.js";
 import { sumItems } from "../engine/foods.js";
-import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage } from "../data/program.js";
+import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage, editProgram, storageFrom } from "../data/program.js";
 import { newTrial, applyTrials, recordSession, resolveTrial } from "../data/trials.js";
 import { buildSession, toRows, applyChanges, planOne } from "./session.js";
 import { planExercise as brainPlanExercise } from "../engine/brain.js";
@@ -118,6 +118,7 @@ export async function boot({ fixture = null } = {}) {
     }).catch(() => {});
   }
   state.index = indexCatalog(mergeCatalogs(own, CURATED));
+  if (!fixture) syncProgram();
 
   state.nutrition = { ...state.nutrition, ...ls.get(K.nutrition, {}) };
   if (fixture) {
@@ -520,7 +521,7 @@ export function applyProposal(changes) {
       const s = state.session;
       const e = s.exercises[c.exerciseIndex];
       const next = e && updateSlot(state.program, readProgramStorage(), s.dayKey, e.slotIndex ?? c.exerciseIndex, c.type === "set_count" ? { sets: c.sets } : { repRange: c.repRange });
-      if (next) { saveProgramStorage(next); state.program = loadProgram(state.index); }
+      if (next) { persistProgram(next); }
     }
     today.push(c);
   }
@@ -545,8 +546,7 @@ function addToProgram(ex, c) {
   const n = Array.isArray(c.numbers) && c.numbers.length ? c.numbers.length : c.sets;
   const r = insertSlot(state.program, readProgramStorage(), s.dayKey, at, ex, { sets: n, repRange: c.repRange });
   if (!r) return {};
-  saveProgramStorage(r.storage);
-  state.program = loadProgram(state.index);
+  persistProgram(r.storage);
   for (const e of s.exercises) if ((e.slotIndex ?? -1) >= r.slotIndex) e.slotIndex += 1;
   const moved = state.trials.map((t) => (t.dayKey === s.dayKey && t.slotIndex >= r.slotIndex ? { ...t, slotIndex: t.slotIndex + 1 } : t));
   if (moved.some((t, i) => t !== state.trials[i])) setTrials(moved);
@@ -593,8 +593,7 @@ function recordSwitch(exIdx, to, mode, { sessions = 3 } = {}) {
   if (mode === "permanent" && progSlot) {
     const next = replaceSlot(state.program, readProgramStorage(), s.dayKey, slotIndex, to);
     if (next) {
-      saveProgramStorage(next);
-      state.program = loadProgram(state.index);
+      persistProgram(next);
       setTrials(state.trials.map((t) => (t.dayKey === s.dayKey && t.slotIndex === slotIndex && ["active", "review"].includes(t.status) ? { ...t, status: "replaced" } : t)));
     }
   }
@@ -618,7 +617,7 @@ export function reviewTrial(id, decision) {
   if (decision === "keep") {
     const to = state.index.byId.get(t.toId);
     const next = to && replaceSlot(state.program, readProgramStorage(), t.dayKey, t.slotIndex, to);
-    if (next) { saveProgramStorage(next); state.program = loadProgram(state.index); }
+    if (next) { persistProgram(next); }
   }
   setTrials(resolveTrial(state.trials, id, decision));
   // If today's workout hasn't started, rebuild it so the decision shows now.
@@ -634,13 +633,13 @@ export function snapshotState() {
   return {
     directives: structuredClone(state.directives), constraints: structuredClone(state.constraints),
     trials: structuredClone(state.trials), session: structuredClone(state.session),
-    program: structuredClone(readProgramStorage()), feedback: structuredClone(state.feedback), own: ls.get(K.own, []),
+    program: state.program ? storageFrom(state.program, readProgramStorage()) : structuredClone(readProgramStorage()), feedback: structuredClone(state.feedback), own: ls.get(K.own, []),
     nutrition: structuredClone(state.nutrition),
   };
 }
 export function restoreState(snap) {
   if (!snap) return;
-  if (snap.program?.exercises) { saveProgramStorage(snap.program); state.program = loadProgram(state.index); }
+  if (snap.program?.exercises) persistProgram(snap.program);
   setTrials(snap.trials);
   state.constraints = snap.constraints; ls.set(K.constraints, snap.constraints);
   tables.upsert("Constraints", snap.constraints.map((c) => ({ key: c.id, value: c }))).catch(() => {});
@@ -841,3 +840,87 @@ export function unsaveFood(id) {
   emit();
 }
 export const isSavedFood = (name) => (state.nutrition.saved ?? []).some((x) => x.name.trim().toLowerCase() === String(name).trim().toLowerCase());
+
+
+// ── The program, on this phone and in your sheet ──────────────────────────
+// The program used to live only in this browser, so a change made in one
+// place (or by the coach in another) never showed up anywhere else, and
+// clearing the browser lost it. Now every change is stamped and saved to
+// the sheet's Program tab too; at start-up the newer copy wins.
+const PROGRAM_AT = "il:programAt";
+export function persistProgram(storage, { push = true } = {}) {
+  saveProgramStorage(storage);
+  const at = new Date().toISOString();
+  ls.set(PROGRAM_AT, at);
+  if (state.index) state.program = loadProgram(state.index);
+  if (push) tables.upsert("Program", [{ key: "program", value: { exercises: storage.exercises, dayLabels: storage.dayLabels ?? {}, updatedAt: at } }]).catch(() => {});
+}
+
+export async function syncProgram() {
+  try {
+    const recs = await tables.list("Program");
+    const remote = recs.find((r) => r.key === "program")?.value;
+    const localAt = ls.get(PROGRAM_AT, null);
+    const local = readProgramStorage();
+    const hasLocal = local.exercises && Object.keys(local.exercises).length;
+    if (remote?.exercises && Object.keys(remote.exercises).length && (!localAt || !hasLocal || String(remote.updatedAt) > String(localAt))) {
+      saveProgramStorage(remote);
+      ls.set(PROGRAM_AT, remote.updatedAt ?? new Date().toISOString());
+      state.program = loadProgram(state.index);
+      refreshToday();
+      emit();
+    } else if (hasLocal && (!remote || String(localAt ?? "") > String(remote.updatedAt ?? ""))) {
+      const at = localAt ?? new Date().toISOString();
+      ls.set(PROGRAM_AT, at);
+      await tables.upsert("Program", [{ key: "program", value: { exercises: local.exercises, dayLabels: local.dayLabels ?? {}, updatedAt: at } }]);
+    }
+    state.programSync = "ok";
+  } catch {
+    // Offline, or a backend without the Program tab yet: this phone's copy stands.
+    state.programSync = "local";
+  }
+}
+
+// Change any day of the program (not today's session). Used by the coach's
+// edit_program tool. edits: [{ action, day, exercise, toExerciseId?,
+// newExercise?, position?, sets?, repRange? }]. Returns { applied, problems }.
+export function applyProgramEdits(edits) {
+  const problems = [];
+  const ready = [];
+  for (const raw of edits ?? []) {
+    const ed = { ...raw };
+    if (["replace", "add"].includes(ed.action)) {
+      let to = ed.toExerciseId ? state.index.byId.get(ed.toExerciseId) : null;
+      if (!to && ed.newExercise) {
+        const r = exerciseFromSpec(ed.newExercise, state.index);
+        if (!r.ex) { problems.push(`Couldn't add ${ed.newExercise.name}: ${r.problems[0]}`); continue; }
+        addExercise(r.ex);
+        to = r.ex;
+      }
+      if (!to) { problems.push(`"${ed.toExerciseId ?? "?"}" isn't in the catalog; search for it or describe it as newExercise.`); continue; }
+      ed.toExercise = to;
+    }
+    ready.push(ed);
+  }
+  const before = state.program;
+  const r = editProgram(before, readProgramStorage(), ready, state.index);
+  problems.push(...r.problems);
+  if (!r.applied.length) return { applied: [], problems };
+  persistProgram(r.storage);
+  // Open trials follow their slot when exercises move around; a trial whose
+  // slot was replaced or removed ends.
+  const moved = state.trials.map((t) => {
+    if (!["active", "review"].includes(t.status)) return t;
+    const oldDay = before.days.find((d) => d.key === t.dayKey), newDay = state.program.days.find((d) => d.key === t.dayKey);
+    if (!oldDay || !newDay) return t;
+    const name = oldDay.exercises[t.slotIndex]?.name;
+    const i = newDay.exercises.findIndex((e) => e.name === name);
+    if (i < 0) return { ...t, status: "replaced" };
+    return i === t.slotIndex ? t : { ...t, slotIndex: i };
+  });
+  if (moved.some((t, i) => t !== state.trials[i])) setTrials(moved);
+  // Today's workout picks the change up if it hasn't started.
+  refreshToday();
+  emit();
+  return { applied: r.applied, problems };
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironlog-shell-v32";
+const CACHE_NAME = "ironlog-shell-v34";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -9,6 +9,14 @@ const SHELL_FILES = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./styles/app.css",
+  "./assets/fonts/fonts.css",
+  "./assets/fonts/barlow-latin-400-normal.woff2",
+  "./assets/fonts/barlow-latin-500-normal.woff2",
+  "./assets/fonts/barlow-latin-600-normal.woff2",
+  "./assets/fonts/big-shoulders-display-latin-600-normal.woff2",
+  "./assets/fonts/big-shoulders-display-latin-700-normal.woff2",
+  "./assets/icons/icons.css",
+  "./assets/icons/tabler-icons-subset.woff2",
   "./ui/app.js",
   "./ui/store.js",
   "./ui/session.js",
