@@ -110,3 +110,20 @@ export function blockLine(block, rir) {
   const t = block.type && block.type !== "volume" ? `${typeOf(block.type).name} · ` : "";
   return `${t}Week ${block.week} of ${block.of} · ${rir} in the tank`;
 }
+
+// Session dates that fell in a deload week, so progression can skip them
+// as a starting point. Worked out the same way the block is, date by date.
+const deloadCache = new Map();
+export function deloadDates(sessionDates, { weeks = 5, deloadFrom = null, newBlockFrom = null } = {}) {
+  const dates = [...new Set(sessionDates)].sort();
+  const key = `${weeks}|${deloadFrom}|${newBlockFrom}|${dates.length}|${dates[0]}|${dates[dates.length - 1]}`;
+  if (deloadCache.has(key)) return deloadCache.get(key);
+  const out = new Set();
+  for (let i = 0; i < dates.length; i++) {
+    const b = blockCore(dates.slice(0, i), dates[i], { weeks, deloadFrom: deloadFrom && deloadFrom <= dates[i] ? deloadFrom : null, newBlockFrom: newBlockFrom && newBlockFrom <= dates[i] ? newBlockFrom : null });
+    if (b.deload) out.add(dates[i]);
+  }
+  if (deloadCache.size > 20) deloadCache.clear();
+  deloadCache.set(key, out);
+  return out;
+}

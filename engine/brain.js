@@ -18,7 +18,7 @@ import {
   muscleTargets, allocateSets, comparePerformance, primaryOnDay,
 } from "./volume.js";
 import { exerciseHistory, decide, effectiveRange, leverLabel } from "./progress.js";
-import { blockFor, rirFor, isFinalWeek, deloadSignal } from "./block.js";
+import { blockFor, rirFor, isFinalWeek, deloadSignal, deloadDates } from "./block.js";
 import { niceMuscleName as nice } from "./directives.js";
 import { typeOf, contextOn, convertLoad, typeRest, typeTechnique } from "./programs.js";
 import { tempoFor } from "./tempo.js";
@@ -330,6 +330,7 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
     ex, history, model, repRange, rir, sets: nSets ?? slot?.sets ?? 3, date, gymProfile, bodyweight, policy: dir.progression ?? "balanced",
     techniques: dir.techniques ?? {}, finalWeek: isFinalWeek(block), deload: block.deload, muscleGapDays,
     calibrate: !!(firstInBlock || longGap || asked || converted),
+    skipDates: deloadDates(sets.filter((s) => s.date < date).map((s) => s.date), { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom }),
   });
   let decision2 = decision;
   if (converted && decision.lever !== "calibrate") {

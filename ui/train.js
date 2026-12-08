@@ -44,14 +44,15 @@ export function amrapSet(e, si) {
 }
 // Reps left, worked out from what you did instead of asked. As far as you
 // could: 0 on isolation, 1 on compounds (stop before form breaks). Fell
-// short of the target: you ran out, so 0. Hit it: the plan's number.
+// short of the target: you ran out, so 0. Hit it: unknown, so nothing is
+// saved. Saving the plan's number there made the engine believe reps you
+// never rated and overshoot the next week's numbers.
 export function inferRir(e, si, reps) {
   const p = e?.plan?.sets?.[si];
-  const planned = p?.rir ?? e?.plan?.reason?.rir ?? 2;
   const n = typeof reps === "object" ? Math.min(reps.L, reps.R) : Number(reps);
   if (amrapSet(e, si)) return e.ex?.kClass === "isolation" ? 0 : 1;
   if (p && n < p.reps) return 0;
-  return planned;
+  return null;
 }
 
 const effortChips = (attr, rir) => EFFORT.map((b) => `<button class="chip effort" data-${attr}="${b.id}" aria-pressed="${bucketOf(rir) === b.id}" aria-label="${b.label}: ${b.hint}">${b.label}</button>`).join("");
@@ -175,7 +176,7 @@ function nowCard(s, e) {
 
   const rows = Array.from({ length: e.sets }, (_, i) => {
     const l = e.logged.find((x) => x.index === i);
-    if (l) return `<button class="set done" data-edit="${i}"><i class="ti ti-circle-check" aria-hidden="true"></i><span>${fmt(l.load)} × ${repsText(l.reps)}</span><span class="right">${rateEffort() ? `${l.rir} left` : ""}</span></button>`;
+    if (l) return `<button class="set done" data-edit="${i}"><i class="ti ti-circle-check" aria-hidden="true"></i><span>${fmt(l.load)} × ${repsText(l.reps)}</span><span class="right">${rateEffort() && l.rir != null ? `${l.rir} left` : ""}</span></button>`;
     const p = e.plan?.sets?.[i];
     const txt = p ? `${fmt(p.load)} × ${p.reps}` : "—";
     if (i === e.logged.length) return `<div class="set now${p?.adjusted ? " adjusted" : ""}"><i class="ti ti-player-play" aria-hidden="true"></i><span>${txt}</span><span class="right">${!rateEffort() && amrapSet(e, i) ? "Now · max reps" : p?.test ? "Test · 1 left" : "Now"}</span></div>`;

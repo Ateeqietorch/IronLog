@@ -59,13 +59,20 @@ export function effectiveRange(slotRange, ex, dir = null) {
   return [lo, hi];
 }
 
-// Trailing sessions without improvement (gaps over 14 days reset the count).
-export function stallCount(history, k = 30) {
+// Sessions since your last best (gaps over 14 days reset the count).
+// Deload sessions don't count either way. Strength per session comes from
+// the honest reading where there is one (comparePerformance), so reps the
+// plan handed you don't count as progress, and holding them isn't a stall.
+export function stallCount(history, k = 30, skipDates = null) {
+  const h = skipDates?.size ? history.filter((x) => !skipDates.has(x.date)) : history;
   let n = 0;
-  for (let i = history.length - 1; i >= 1; i--) {
-    if (daysBetween(history[i - 1].date, history[i].date) > 14) break;
-    const c = comparePerformance(history[i - 1], history[i], k);
-    if (c === 1) break;
+  for (let i = h.length - 1; i >= 1; i--) {
+    if (daysBetween(h[i - 1].date, h[i].date) > 14) break;
+    // Improved on the session before, or on the one before that (small
+    // weekly gains can sit under the threshold one week at a time).
+    const c = comparePerformance(h[i - 1], h[i], k);
+    const c2 = i >= 2 && daysBetween(h[i - 2].date, h[i].date) <= 28 ? comparePerformance(h[i - 2], h[i], k) : null;
+    if (c === 1 || c2 === 1) break;
     n++;
   }
   return n;
@@ -101,38 +108,52 @@ const repsAt = (E, eff, k, decay, i, r) => Math.round(k * ((E * decay ** i) / ef
 // rir: target reps in reserve today; sets: how many sets the brain allocated.
 export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSets = 3, date, gymProfile = null, ladder = null,
   bodyweight = null, policy = "balanced", techniques = { "myo-reps": true, "lengthened-partials": true }, finalWeek = false, deload = false,
-  muscleGapDays = null, calibrate = false }) {
+  muscleGapDays = null, calibrate = false, skipDates = null }) {
   if (!history?.length) return { lever: "calibrate", text: "No history on this one yet, so set 1 is a calibration set a little short of failure; the rest of today's sets are set from it.", reason: { lever: "calibrate", range: repRange, rir } };
   const k = model?.k ?? defaultK(ex.kClass);
   const decay = Math.min(0.99, Math.max(0.94, model?.fatigueDecay && model.fatigueDecay < 1 ? model.fatigueDecay : DEFAULT_DECAY));
   const [lo, hi] = repRange;
   const aim = aimReps(repRange, policy);
-  const last = history[history.length - 1];
-  const prev = history.length > 1 ? history[history.length - 2] : null;
-  const gap = Math.max(0, daysBetween(last.date, date));
-  // Top set: the heaviest load you used (ramping up is common), and of the
-  // sets at that load, the one that showed the most strength once effort and
-  // fatigue are counted (usually the first). 80×10, 80×12, 80×15 means set 1
-  // wasn't really close to failure: set 3 is the honest reading, so judging
-  // by set 1 alone would call 80 too heavy when it's light.
+  // Deload sessions aren't a starting point: their lighter sets and easy
+  // effort would carry into the next block. Progress from the last normal
+  // session instead (time away still counts from the real last session).
+  const usable = skipDates?.size ? history.filter((h) => !skipDates.has(h.date)) : history;
+  const anchorHist = usable.length ? usable : history;
+  const last = anchorHist[anchorHist.length - 1];
+  const prev = anchorHist.length > 1 ? anchorHist[anchorHist.length - 2] : null;
+  const gap = Math.max(0, daysBetween(history[history.length - 1].date, date));
+  // Top set: set 1 at the heaviest load you used (ramping up is common).
   const topLoad = Math.max(...last.sets.map((s) => s.load));
-  const atTopLoad = last.sets.filter((s) => s.load === topLoad);
-  const firstTop = atTopLoad[0];
-  const shown = (s) => (s.reps + rirClamp(s.rir, rir)) / decay ** Math.max(0, last.sets.indexOf(s) - last.sets.indexOf(firstTop));
-  const top = atTopLoad.reduce((b, s) => (shown(s) > shown(b) + 0.5 ? s : b), firstTop);
-  // Later sets beat the first by more than fatigue explains: the per-set
-  // copy can't be trusted, so today's sets come from the best set instead.
-  const uneven = top !== firstTop;
+  const top = last.sets.find((s) => s.load === topLoad);
+  const firstTop = top;
   const lad = candidates(ex, ladder ?? ladderFor(ex, gymProfile), bodyweight);
   const effOf = (logged) => candidates(ex, [logged], bodyweight)[0]?.eff ?? logged;
   const isolation = ex.kClass === "isolation";
   const r = rir;
   const eTop = effOf(top.load);
-  // Strength shown last time: the best of the sets at the top load, each
-  // adjusted back to "fresh" for the sets before it.
-  const Elast = Math.max(...last.sets.filter((s) => s.load === topLoad)
-    .map((s) => (eTop * (1 + (s.reps + rirClamp(s.rir, r)) / k)) / decay ** Math.max(0, last.sets.indexOf(s) - last.sets.indexOf(top))));
-  const stalls = stallCount(history, k);
+  // What last time actually proved. Only rated sets are a real reading:
+  // the max-reps last set, test sets, a set you fell short on (0 left), or
+  // sets you rated yourself. A set where you just hit the target is saved
+  // unrated: it proves at least those reps, nothing about what was left.
+  const atIdx = (s) => last.sets.indexOf(s);
+  const strengthOf = (s, rr) => (effOf(s.load) * (1 + (s.reps + rr) / k)) / decay ** atIdx(s);
+  const rated = last.sets.filter((s) => s.rir != null);
+  const Eproven = Math.max(...last.sets.map((s) => strengthOf(s, 0)));
+  const Ehonest = rated.length ? Math.max(Eproven, ...rated.map((s) => strengthOf(s, rirClamp(s.rir, r)))) : null;
+  // Strength used to pick a new weight: the honest reading, else what the
+  // sets you did prove (never more).
+  const Elast = Ehonest ?? Eproven;
+  // Every set rated by you (effort buttons on): your ratings are the
+  // reading, and the classic double progression applies (+1 rep, capped by
+  // what your ratings say you can do). Rep-target mode (the default) mixes
+  // unrated hit sets with a rated max-reps set, and that set decides.
+  const allRated = rated.length === last.sets.length;
+  const best = rated.reduce((b, x) => (strengthOf(x, rirClamp(x.rir, r)) > strengthOf(b, rirClamp(b.rir, r)) ? x : b), top);
+  const uneven = allRated && strengthOf(best, rirClamp(best.rir, r)) > strengthOf(top, rirClamp(top.rir, r)) * (1 + 2.5 / k);
+  // The set the range checks go by: set 1, or the best set when set 1's
+  // rating was clearly off.
+  const judge = uneven ? best : top;
+  const stalls = stallCount(history, k, skipDates);
   const fmt = (xs) => xs.map((s) => `${s.load}×${s.reps}`).join(", ");
   const lastText = fmt(last.sets);
   const base = { gapDays: gap, last: { date: last.date, sets: last.sets.map((s) => ({ load: s.load, reps: s.reps, rir: s.rir })) }, range: [lo, hi], aim, rir: r, stalls };
@@ -165,15 +186,23 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     for (let i = 0; i < nSets; i++) {
       const b = last.sets[Math.min(i, last.sets.length - 1)];
       const extra = i >= last.sets.length ? -1 : 0; // a set you didn't do last time: one fewer
-      const grind = b.rir === 0 && r >= 1;
-      const add = grind ? 0 : inc;
       // Lighter (ramp-up or back-off) sets aren't held to the top of the range.
       const c = b.load < topLoad ? Math.max(cap, b.reps) : cap;
-      // Same weight, same effort-adjusted capacity: last reps + reps left
-      // last time − reps left today, then the progression on top. Rounded
-      // down so the target never asks for more than you showed.
-      let reps = Math.floor(b.reps + rirShift(b.rir, r) + add + extra);
-      if (uneven && b.load === topLoad) reps = Math.max(reps, Math.floor(repsAt(Elast, eTop, k, decay, i, r)) + add);
+      // Same weight, last time's reps, shifted only by a rating you gave
+      // yourself. With a real reading from last time (the max-reps set, a
+      // test set, a set you fell short on), reps go to what it says you can
+      // do at today's effort, but up by at most a rep a week (two on sets of
+      // 12+), so one good set can't rewrite the plan.
+      const hold = Math.floor(b.reps + rirShift(b.rir, r) + extra);
+      let reps;
+      if (Ehonest != null) {
+        const capR = Math.floor(k * ((Ehonest * decay ** i) / effOf(b.load) - 1) - r + 1e-6);
+        // A later set that beat set 1 by more than fatigue explains (80×10,
+        // 80×12, 80×15) means set 1's rating was off: go by the best set.
+        if (allRated) reps = uneven && b.load === topLoad ? Math.max(Math.min(hold + inc, capR + 1), capR) : Math.min(hold + inc, capR + 1);
+        else reps = inc > 0 ? Math.min(capR, b.reps + (b.reps >= 12 ? 2 : 1)) : Math.min(hold, capR);
+        if (extra < 0) reps = Math.min(reps, hold);
+      } else reps = hold;
       out.push({ index: i, load: b.load, reps: Math.max(1, Math.min(c, reps)), rir: r });
     }
     // Same weight, same effort: a later set never asks for more reps than
@@ -242,9 +271,13 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     return result("hold", anchored(0), `${gap} days since last time, so match it before pushing: ${fmt(anchored(0))}.`);
   }
 
-  const grind = top.rir === 0 && r >= 1 && top.reps < hi;
-  const easy = top.rir != null && top.rir >= r + 2;
-  const atTop = top.reps >= hi || (easy && top.reps >= hi - 1);
+  const grind = judge.rir === 0 && r >= 1 && judge.reps < hi;
+  const easy = judge.rir != null && judge.rir >= r + 2;
+  // Weight goes up on two signals: set 1 reached the top of the range, and
+  // the real reading says set 1 had a rep to spare there at today's effort.
+  // (Judging by the max-reps last set alone jumped the weight too early.)
+  const roomAtTop = Ehonest == null || allRated || repsAt(Ehonest, eTop, k, decay, 0, r) >= hi + 1;
+  const atTop = (judge.reps >= hi && roomAtTop) || (easy && judge.reps >= hi - 1);
 
   if (atTop) {
     // Next weight up: the heaviest rung whose predicted set-1 reps still land
@@ -274,7 +307,7 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     }
   }
 
-  if (top.reps < lo) {
+  if (judge.reps < lo) {
     const prevLoad = prev ? Math.max(...prev.sets.map((s) => s.load)) : null;
     const prevTop = prev?.sets?.find((s) => s.load === prevLoad);
     const twice = prevTop && daysBetween(prev.date, last.date) <= 21 && prevTop.reps < lo && prevTop.load >= top.load;
@@ -294,20 +327,22 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     return result("hold", setsOut, `Set 1 went to failure last time, so same numbers today and own them: ${fmt(setsOut)}.`);
   }
 
-  // Easier-than-target sets already earn extra reps through rirShift, so the
-  // progression itself is always one rep.
-  const inc = 1;
-  const setsOut = anchored(inc);
+  const setsOut = anchored(1);
   const shift = rirShift(top.rir, r);
-  const technique = stalls >= 2 ? pickTechnique(ex, techniques) : null;
+  const technique = stalls >= 3 ? pickTechnique(ex, techniques) : null;
   if (technique) {
     return result("intensify", setsOut, `No progress for ${stalls} sessions, so same plan plus ${technique === "myo-reps" ? "myo-reps after the last set (rest 15 s, 3–5 reps, repeat 3×)" : "long-length partials after the last set (half reps in the stretched half until failure)"}: ${fmt(setsOut)}.`, { technique });
   }
-  const why = uneven
-    ? `Set ${last.sets.indexOf(top) + 1} last time (${top.load}×${top.reps}) showed more strength than set 1 (${firstTop.load}×${firstTop.reps}) did, so today goes by that set`
-    : shift <= -1
+  const gained = setsOut.some((x, i) => x.reps > (last.sets[Math.min(i, last.sets.length - 1)]?.reps ?? x.reps));
+  if (!gained) {
+    const why = shift <= -1 ? `Last time you rated ${top.rir} left; today's target is ${r}, so a rep fewer`
+      : Ehonest == null ? `Same reps as last time; the effort target (${r} left) is the progression this week`
+      : `Same reps as last time: your last set showed you're right where the plan expects, so the effort target (${r} left) does the progressing`;
+    return result("hold", setsOut, `${why}: ${fmt(setsOut)}.`, { inc: 0, shift });
+  }
+  const why = shift <= -1
     ? `Last time you had ${top.rir} left; today's target is ${r} left, so fewer reps at the same weight, plus one for progress`
-    : shift >= 1 ? `Last time looked easier than today's target (${top.rir} left vs ${r}), so more reps` : "One more rep than last time";
+    : shift >= 1 ? `Last time looked easier than today's target (${top.rir} left vs ${r}), so more reps` : allRated ? "One more rep than last time" : "Your last set showed reps to spare, so one more rep";
   return result("add-reps", setsOut, `${why}: ${fmt(setsOut)}.`, { inc: Math.max(...setsOut.map((x, i) => x.reps - (last.sets[Math.min(i, last.sets.length - 1)]?.reps ?? x.reps))), shift });
 }
 

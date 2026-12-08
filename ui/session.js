@@ -213,6 +213,40 @@ export function noLowerThan(plan, before, rec, planned, ex) {
   return { ...plan, sets, text };
 }
 
+// How far a set landed from its plan, in reps (a rating you gave counts:
+// 10 reps with 3 left against a plan of 10 with 1 left is +2).
+export function planGap(rec, planned) {
+  let d = repsMin(rec.reps) - planned.reps;
+  const rir = Number(rec.rir), prir = Number(planned.rir);
+  if (rec.rir != null && rec.rir !== "" && Number.isFinite(rir) && Number.isFinite(prir)) d += rir - prir;
+  return d;
+}
+
+// Adjust the sets you haven't done from how this one went against today's
+// plan. Within a rep either way: nothing changes. Two or three reps over:
+// one more rep on the remaining sets at this weight. Two or three under: one
+// fewer (or a lighter back-off if that drops below the range).
+export function adjustFromPlan(plan, rec, planned, repRange, ex) {
+  const d = planGap(rec, planned);
+  if (Math.abs(d) <= 1) return plan;
+  const [lo, hi] = repRange ?? [1, 99];
+  const step = d > 0 ? 1 : -1;
+  const sets = plan.sets.map((s) => {
+    if (s.index <= rec.index || Number(s.load) !== Number(planned.load)) return s;
+    const reps = Math.max(1, Math.min(hi + 3, s.reps + step));
+    return reps === s.reps ? s : { ...s, reps, adjusted: true };
+  });
+  // Falling under the range: the weight needs to change, which is the
+  // strength model's job (it picks a lighter load that fits).
+  if (sets.some((s) => s.adjusted && s.reps < lo - 1)) return null;
+  const unit = ex?.loadType === "dumbbell-pair" ? " lb each hand" : " lb";
+  const next = sets.find((s) => s.index > rec.index);
+  const text = d > 0
+    ? `${rec.load}×${repsMin(rec.reps)} beat today's plan (${planned.load}×${planned.reps}) by ${d}, so one more rep on the rest.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`
+    : `${rec.load}×${repsMin(rec.reps)} came in ${-d} under today's plan (${planned.load}×${planned.reps}), so one fewer on the rest.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`;
+  return { ...plan, sets, text };
+}
+
 // Log a set and recompute the sets that haven't started.
 export function logSet(session, exIdx, entry, now = null) {
   const s = structuredClone(session);
@@ -229,12 +263,17 @@ export function logSet(session, exIdx, entry, now = null) {
   if (e.ex && e.logged.length < e.sets) {
     const loggedSets = e.logged.map((l) => ({ index: l.index, load: l.load, reps: repsMin(l.reps), rir: l.rir }));
     const common = { exercise: e.ex, loggedSets, date: s.date, repRange: e.slot.repRange, bodyweight: s.bodyweight, gymProfile: s.gymProfile };
-    const asPlanned = planned && Number(rec.load) === Number(planned.load) && repsMin(rec.reps) === planned.reps && rec.rir === planned.rir;
+    const asPlanned = planned && Number(rec.load) === Number(planned.load) && repsMin(rec.reps) === planned.reps && (rec.rir == null || rec.rir === planned.rir);
     if (asPlanned && e.plan && e.mode !== "manual") {
       // The set went exactly as prescribed, so the prediction was right and
       // the sets you were already shown stand. Re-running the model here only
       // moves numbers on rounding (9 → 8 reps) or swaps the load late in the
       // exercise, which reads as the app changing its mind for no reason.
+    } else if (e.plan && e.mode === "coached" && planned && !planned.test && Number(rec.load) === Number(planned.load) && Math.abs(planGap(rec, planned)) <= 3) {
+      // Same weight as planned and within 3 reps of it: judge the set against
+      // today's plan, not the long-term strength model.
+      e.plan = adjustFromPlan(e.plan, rec, planned, e.slot.repRange, e.ex)
+        ?? recalcRemaining({ ...common, plan: e.plan, model: e.model, models: e.models, gainCap: 0.5 });
     } else if (e.plan && (e.mode === "coached" || e.mode === "calibrating")) {
       // Calibration sets snap the estimate to what you just did (spec §6.3).
       const before = e.plan;

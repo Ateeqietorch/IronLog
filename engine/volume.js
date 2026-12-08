@@ -279,6 +279,15 @@ export function perfIndex(sets, k = 30) {
 
 export function comparePerformance(prev, cur, k = 30) {
   if (!prev?.sets?.length || !cur?.sets?.length) return null;
+  // Rated sets (the max-reps last set, test sets, sets you rated) are the
+  // honest reading. When both sessions have one, compare those: reps the
+  // plan handed you and you simply hit aren't progress on their own.
+  const ratedA = prev.sets.filter((s) => s.rir != null), ratedB = cur.sets.filter((s) => s.rir != null);
+  if (ratedA.length && ratedB.length && (ratedA.length < prev.sets.length || ratedB.length < cur.sets.length)) {
+    const fresh = (s) => s.load * (1 + (s.reps + Math.min(2, Math.max(0, s.rir))) / k) / 0.975 ** (s.setIndex ?? 0);
+    const r = Math.max(...ratedB.map(fresh)) / Math.max(...ratedA.map(fresh)) - 1;
+    return r >= 0.01 ? 1 : r <= -0.025 ? -1 : 0;
+  }
   const a = [...prev.sets].sort((x, y) => x.setIndex - y.setIndex), b = [...cur.sets].sort((x, y) => x.setIndex - y.setIndex);
   if (a[0].load === b[0].load) {
     const n = Math.min(a.filter((s) => s.load === a[0].load).length, b.filter((s) => s.load === b[0].load).length);

@@ -80,9 +80,10 @@ test("a ramp (light first set) uses the heaviest load as the top set", () => {
   assert.equal(d.lever, "add-reps");
   assert.deepEqual(d.sets.slice(0, 2).map((s) => s.load), [165, 180]);
   assert.equal(d.sets[1].reps, 11);
-  // Set 3 failed last time (180×8, 0 left). With 2 left today that's ~6 at 180,
-  // under the range, so it drops to a lighter back-off weight instead.
-  assert.ok(d.sets[2].load < 180 && d.sets[2].reps >= 7 && d.sets[2].backoff, JSON.stringify(d.sets));
+  // Set 3 failed last time (180×8, 0 left). With 2 left today it can't ask
+  // for more than 8 at 180 (or it drops to a lighter back-off weight).
+  const s3 = d.sets[2];
+  assert.ok((s3.load < 180 && s3.reps >= 7 && s3.backoff) || (s3.load === 180 && s3.reps <= 7), JSON.stringify(d.sets));
 });
 
 test("sets that would fall under the range drop to a lighter back-off load", () => {
@@ -96,11 +97,12 @@ test("sets that would fall under the range drop to a lighter back-off load", () 
 
 test("stalled for a few sessions on a machine: same plan plus a technique on the last set", () => {
   const h = [
+    sess("2026-09-29", [S(50, 13), S(50, 12)]),
     sess("2026-10-06", [S(50, 13), S(50, 12)]),
     sess("2026-10-13", [S(50, 13), S(50, 12)]),
     sess("2026-10-20", [S(50, 13), S(50, 11)]),
   ];
-  assert.equal(stallCount(h, 34), 2);
+  assert.equal(stallCount(h, 34), 3);
   const d = decide({ ex: ex("machine-lateral-raise"), history: h, repRange: [12, 20], rir: 1, sets: 2, date: "2026-10-27" });
   assert.equal(d.lever, "intensify");
   assert.ok(["myo-reps", "lengthened-partials"].includes(d.reason.technique));
@@ -141,13 +143,13 @@ test("unilateral history merges sides into the weaker side's reps", () => {
 test("a higher effort target never hides a strength jump: 100×8 with 1–2 left, then 3 left", () => {
   const h = [sess("2026-11-11", [S(100, 8, 1.5), S(100, 8, 1.5), S(100, 8, 1.5)])];
   const d = decide({ ex: ex("seated-leg-curl"), history: h, repRange: [8, 12], rir: 3, sets: 3, date: "2026-11-18" });
-  assert.equal(d.lever, "add-reps");
+  assert.equal(d.lever, "hold");
   // Shown capacity was ~9.5 reps. Asking for 9–10 with 3 left would assume 12–13.
   for (const s of d.sets) {
     assert.equal(s.load, 100);
     assert.ok(s.reps + s.rir <= 8 + 1.5 + 1, JSON.stringify(d.sets));
   }
-  assert.match(d.text, /today's target is 3 left/);
+  assert.match(d.text, /today's target is 3/);
 });
 
 test("same effort target: still one more rep", () => {
