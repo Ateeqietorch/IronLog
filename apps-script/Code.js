@@ -463,6 +463,7 @@ const V3_TABLES = {
   Feedback:       ["Id", "UpdatedAt", "JSON"],
   Directives:     ["Id", "UpdatedAt", "JSON"],
   Nutrition:      ["Id", "UpdatedAt", "JSON"],
+  Program:        ["Id", "UpdatedAt", "JSON"],
 };
 
 // ── Coach (conversational agent) ───────────────────────────────────────────
