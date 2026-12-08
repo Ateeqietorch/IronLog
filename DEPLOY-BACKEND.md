@@ -1,5 +1,11 @@
 # Updating the Apps Script backend
 
+> **December 2026 (program sync):** paste the new `apps-script/Code.js` and
+> redeploy once. It adds the `Program` tab, so your program (and every change
+> the coach makes to it) is saved to the sheet and is the same on every
+> device. Until then the program stays on the phone where it was changed, and
+> Plan → Program says so.
+
 > **November 2026 (coach brain):** paste the new `apps-script/Code.js` and
 > redeploy once (Manual deploy below). It adds `coach_step` (the coach that
 > can read and change your plan) and the `Feedback` / `Directives` tabs.

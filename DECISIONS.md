@@ -1,5 +1,18 @@
 # Decisions log
 
+
+## Review fixes — 2026-12-07
+- **No made-up reps in reserve.** In rep-target mode a set where you hit the target is saved unrated. Before, it was saved at the planned reps-left, and the engine treated that as fact, which inflated strength estimates (~6% on bench) and made plans overshoot for 2–3 weeks, then fall back.
+- **Progression follows the honest reading.** The rated max-reps last set (or a test set, or a set you fell short on) sets next time's reps at today's effort target, up by at most 1 a set a week (2 on sets of 12+). With effort ratings on, classic double progression stays.
+- **Weight jumps need two signals:** set 1 at the top of the range and the reading showing a rep to spare there.
+- **Deload sessions are never the starting point** for the next block; the stall count skips them and counts sessions since the last best.
+- **Mid-workout changes are judged against today's plan:** within a rep nothing changes; 2–3 off moves the rest by a rep; further off, or a different weight, re-plans from the strength model.
+- `tests/lifter-sim.test.js` runs a simulated lifter for 18 weeks on 7 exercises; it fails on the old engine (overshoot past failure, back-to-back jumps).
+- **Sets:** isolation capped at 4 per exercise; a muscle's compound keeps at least a third of its sets when the day has one; make-up sets are 1 a day when another session is coming; days left with only isolation work for quads/chest/back are flagged; add-ons go last; at most 2 block test sets a session (rest in weeks 1–2).
+- **Coach program edits:** `edit_program` changes any day at any time (it used to be limited to today's open workout). The program syncs to the sheet's `Program` tab; newer copy wins at start-up.
+- **Offline:** icons (62-icon Tabler subset, `scripts/build-icons.py`) and fonts ship in `assets/`.
+- **Plan tab** splits into Plan / Progress / Program. Progress shows weekly direct sets, with a toggle for the 7-day count that includes secondary muscles.
+
 ## Macros tab — 2026-11-07 (NUTRITION.md)
 Ateeq: wants recommended daily macros that adjust to a weight loss or gain goal.
 - **Adaptive, MacroFactor-style**: formula start, then weekly check-ins from intake and the weight trend. Food logging is optional (calories + protein only, no food database): with no logs the check-in assumes targets were eaten and trusts the result less (30% vs 50% step).

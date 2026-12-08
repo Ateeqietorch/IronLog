@@ -215,7 +215,7 @@ function nowCard(s, e) {
     <div class="units"><span style="min-width:120px">${unitsFor(e.ex)}</span><span>reps</span></div>`}
     ${tempoChip}
     ${lastTimeRow(s, e)}
-    ${reasonText ? `<button class="reason one" id="why" aria-label="Why these numbers: ${esc(reasonText)}"><i class="ti ${icon}" aria-hidden="true"></i><span>${manualFirst ? "" : "<b>Why:</b> "}${esc(reasonText)}</span><i class="ti ti-chevron-right more" aria-hidden="true"></i></button>` : ""}
+    ${reasonText && !manualFirst ? `<button class="reason one" id="why" aria-label="Why these numbers: ${esc(reasonText)}"><i class="ti ${icon}" aria-hidden="true"></i><span>${manualFirst ? "" : "<b>Why:</b> "}${esc(reasonText)}</span><i class="ti ti-chevron-right more" aria-hidden="true"></i></button>` : ""}
     ${technique}
     ${techniquePending(e) ? techCard(e) : e.techDone && done ? `<button class="ex-note" id="tech-edit" aria-label="Change ${esc(techniqueText(e))}"><i class="ti ti-bolt" aria-hidden="true"></i><span>${esc(techniqueText(e))}</span></button>` : ""}
     ${done ? "" : sorenessAsk(s, e)}

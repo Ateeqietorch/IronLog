@@ -7,6 +7,7 @@ import { PROGRAM_TYPES, TYPE_IDS, typeOf, suggestNextType } from "../engine/prog
 import { e1rm } from "../engine/model.js";
 import { esc, sheet, closeSheet, fmtDate, setHaptics, toast } from "./dom.js";
 import { isIOS, notifySupported, requestNotify, testAlert, runIosTimer } from "./rest.js";
+import { askAbout } from "./coach.js";
 
 const gear = `<button class="icon-btn" id="settings-btn" aria-label="Settings"><i class="ti ti-settings" aria-hidden="true"></i></button>`;
 
@@ -67,6 +68,8 @@ function historyNotesSheet(s, dayLabel) {
 
 let showAllLifts = false;
 let directWeekBack = 0; // 0 = this week, 1 = last week…
+let planView = "plan"; // plan | progress | program
+let withSecondary = false; // sets list: direct only, or the 7-day count with half credit for secondary muscles
 
 // Direct working sets per muscle, Monday–Sunday weeks. Prime movers only
 // (an exercise counts for the muscles it mainly trains), every logged set.
@@ -86,7 +89,7 @@ function directSetsHtml() {
   const end = shiftWeek(wk, 1);
   const label = directWeekBack === 0 ? "This week" : directWeekBack === 1 ? "Last week" : `Week of ${fmtDate(wk)}`;
   const sunday = new Date(Date.parse(end + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
-  return `<div class="group-title">Direct sets per muscle, by week</div>
+  return `<div class="group-title">Sets per muscle, by week</div>
     <div class="mut" style="font-size:13px;margin:-4px 16px 8px">Every logged working set, counted only for the muscles the exercise mainly trains (bench counts for chest, not triceps). Saved workouts only.</div>
     <div class="wk-nav"><button class="icon-btn" id="dw-prev" aria-label="Previous week"><i class="ti ti-chevron-left" aria-hidden="true"></i></button><span><b>${esc(label)}</b><br><span class="mut" style="font-size:12px">${esc(fmtDate(wk))} – ${esc(fmtDate(sunday))}</span></span><button class="icon-btn" id="dw-next" aria-label="Next week" ${directWeekBack === 0 ? "disabled" : ""}><i class="ti ti-chevron-right" aria-hidden="true"></i></button></div>
     <div class="rows">${rows || `<div class="row mut">Log a workout to see sets per muscle.</div>`}</div>`;
@@ -182,16 +185,26 @@ export function renderProgress(root) {
     .sort((a, b) => String(b.last).localeCompare(String(a.last)));
   const lifts = entries.slice(0, showAllLifts ? entries.length : 10).map((x) => `<div class="row"><span>${esc(nameOf(x.id))}${x.side !== "both" ? ` (${x.side})` : ""}<br><span class="mut" style="font-size:13px">${x.n} sessions · last ${x.last ? esc(fmtDate(x.last)) : "—"}</span></span><span class="r"><span class="num" style="font-size:22px;color:var(--silver)">${Math.round(x.e)}</span><br>est. 1-rep max</span></div>`).join("");
 
+  const seg = (v, label) => `<button data-view="${v}" aria-pressed="${planView === v}">${label}</button>`;
+  const volToggle = `<div class="rows" style="margin-top:10px">${toggleRow("pl-secondary", "Include secondary muscles", "Last 7 days with half credit for muscles an exercise also works, against this week's targets", withSecondary)}</div>`;
+  const progDays = state.program.days.map((d) => `<div class="group-title">${esc(d.label)}</div><div class="rows">${d.exercises.map((e) => `<div class="row"><span>${esc(e.name)}</span><span class="r">${e.sets} × ${e.repRange[0]}–${e.repRange[1]}</span></div>`).join("")}</div>`).join("");
+  const syncLine = state.programSync === "ok" ? "Saved to your sheet, so it's the same on every device." : state.programSync === "local" ? "Saved on this phone only: the sheet's Program tab needs the latest backend (see DEPLOY-BACKEND.md)." : "";
+  const views = {
+    plan: `${blockCard}${typeCard}
+      ${plan?.deloadSignal && !b?.deload ? `<div class="notice warn">${esc(plan.deloadSignal.reason)} Consider a deload.</div>` : ""}
+      ${sched}${dirs}`,
+    progress: `${withSecondary ? volume : directSetsHtml()}${volToggle}
+      <div class="group-title">Strength by exercise, most recent first</div><div class="rows">${lifts || `<div class="row">Log a workout to see your strength estimates.</div>`}</div>
+      ${entries.length > 10 && !showAllLifts ? `<button class="link" id="pl-all" style="margin:8px 16px">Show all ${entries.length}</button>` : ""}`,
+    program: `${syncLine ? `<div class="mut" style="font-size:13px;margin:8px 16px 0">${esc(syncLine)}</div>` : ""}${progDays}
+      <div class="prop-acts" style="margin-top:12px"><button class="secondary" id="pl-edit-prog" style="height:44px"><i class="ti ti-message-circle" aria-hidden="true"></i> Ask the coach to change it</button></div>`,
+  };
   root.innerHTML = `<header class="p-head"><h1>Plan</h1>${gear}</header>
-    ${blockCard}
-    ${typeCard}
-    ${plan?.deloadSignal && !b?.deload ? `<div class="notice warn">${esc(plan.deloadSignal.reason)} Consider a deload.</div>` : ""}
-    ${sched}
-    ${volume}
-    ${directSetsHtml()}
-    ${dirs}
-    <div class="group-title">Strength by exercise, most recent first</div><div class="rows">${lifts || `<div class="row">Log a workout to see your strength estimates.</div>`}</div>
-    ${entries.length > 10 && !showAllLifts ? `<button class="link" id="pl-all" style="margin:8px 16px">Show all ${entries.length}</button>` : ""}<div style="height:16px"></div>`;
+    <div class="seg" style="margin:4px 12px 6px" role="group" aria-label="Plan view">${seg("plan", "Plan")}${seg("progress", "Progress")}${seg("program", "Program")}</div>
+    ${views[planView] ?? views.plan}<div style="height:16px"></div>`;
+  root.querySelectorAll("[data-view]").forEach((x) => x.addEventListener("click", () => { planView = x.dataset.view; renderProgress(root); }));
+  root.querySelector("#pl-secondary")?.addEventListener("change", (ev) => { withSecondary = ev.target.checked; renderProgress(root); });
+  root.querySelector("#pl-edit-prog")?.addEventListener("click", () => askAbout("Change my program: "));
   root.querySelector("#settings-btn").onclick = settingsSheet;
   root.querySelector("#pl-all")?.addEventListener("click", () => { showAllLifts = true; renderProgress(root); });
   root.querySelector("#pl-deload")?.addEventListener("click", () => { if (confirm("Start a deload week today? Same exercises, half the sets, easy effort.")) { deloadNow(); toast("Deload week started"); } });
