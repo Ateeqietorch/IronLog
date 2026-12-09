@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironlog-shell-v35";
+const CACHE_NAME = "ironlog-shell-v36";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -59,7 +59,9 @@ const SHELL_FILES = [
   "./engine/nutrition.js",
   "./engine/foods.js",
   "./ui/meals.js",
-  "./ui/nutrition.js"
+  "./ui/nutrition.js",
+  "./ui/progress.js",
+  "./engine/stats.js"
 ];
 
 self.addEventListener("install", (event) => {
