@@ -314,3 +314,39 @@ body:not([data-tab="train"]) .app.resting { padding-bottom: calc(68px + env(safe
 .wk-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 8px; text-align: center; font-size: 15px; }
 .wk-nav .icon-btn[disabled] { opacity: 0.3; }
 .drow { width: 100%; text-align: left; align-items: center; }
+
+/* Progress tab (ui/progress.js) */
+.pg-hero { margin-top: 4px; }
+.pg-hero-row { display: flex; align-items: baseline; gap: 12px; }
+.pg-pct { font-size: 56px; line-height: .9; color: var(--silver); }
+.pg-pct small { font-size: 26px; color: var(--steel); margin-left: 2px; }
+.pg-hero-note { font-size: 14px; line-height: 1.35; }
+.pbar { position: relative; height: 8px; border-radius: 4px; background: var(--seam); margin: 10px 0 4px; }
+.pbar.sm { height: 6px; margin: 0; }
+.pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--red); }
+.pbar i.ok { background: var(--done); }
+.pbar b { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--silver-2); }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 10px 0; }
+.tile { background: var(--plate); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 1px; }
+.tile .num { font-size: 30px; line-height: 1; color: var(--silver); }
+.tile .tl { font-size: 13px; color: var(--silver-2); }
+.tile .td { font-size: 12px; }
+.tile .up { color: var(--done); } .tile .down { color: var(--warn); }
+.pg-chart { margin: 0 12px; background: var(--plate); border-radius: 12px; padding: 10px 8px 4px; }
+.pg-chart svg { display: block; overflow: visible; }
+.pg-chart .b { fill: var(--steel); }
+.pg-chart .sel .b { fill: var(--red); }
+.pg-chart .pg-bar { cursor: pointer; }
+.pg-chart .goal { stroke: var(--silver-2); stroke-width: 1; stroke-dasharray: 3 3; }
+.pg-chart .base { stroke: var(--seam); stroke-width: 1; }
+.pg-chart .xl { fill: var(--steel); font-size: 10px; font-family: var(--body); }
+.pg-chart .v { fill: var(--silver); font-size: 11px; font-weight: 600; font-family: var(--body); }
+.pg-mrow { width: 100%; text-align: left; align-items: center; }
+.pg-vbar { width: 100%; max-width: none; margin: 8px 0 6px; }
+.pg-vbar i:not([class]), .pg-vbar i[class=""] { background: var(--silver-2); }
+.pg-st { font-size: 11px; padding: 2px 6px; border-radius: 5px; margin-left: 4px; vertical-align: 1px; border: 1px solid var(--seam); color: var(--silver-2); }
+.pg-st.ok { color: var(--done); border-color: #2f4a33; background: #16221a; }
+.pg-st.behind { color: var(--warn); border-color: #4d3c1d; background: #241d10; }
+.pg-st.high { color: var(--red-ink); border-color: var(--red-dim); background: var(--red-wash); }
+.pg-goal .r { color: var(--steel); }
+.nav button { font-size: 11px; }
