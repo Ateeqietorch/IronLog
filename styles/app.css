@@ -12,6 +12,8 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { background: var(--iron); color: var(--silver); font-family: var(--body); font-size: 15px; line-height: 1.4; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
 body { min-height: 100dvh; overscroll-behavior-y: none; }
+/* The status bar is translucent: cover its area so content doesn't scroll under the clock and notch. */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--iron); z-index: 40; pointer-events: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, [tabindex]:focus-visible, input:focus-visible { outline: 2px solid var(--silver); outline-offset: 2px; }
 input { font: inherit; color: inherit; }

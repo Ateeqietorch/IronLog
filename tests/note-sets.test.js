@@ -63,3 +63,13 @@ test("sets-for-reps wording, per side, and a swap to another exercise", async ()
   assert.equal(parseNoteSwap("did leg press instead, 3x10 at 200"), "leg press");
   assert.equal(parseNoteSwap("3 sets of 110x8, then 130x7"), null);
 });
+
+test("one weight with a rep per set", () => {
+  assert.deepEqual(flat("I did three sets 150x7 x6 x7 but didn't do the correct tempo"), ["150x7", "150x6", "150x7"]);
+  assert.deepEqual(flat("150x7/6/7"), ["150x7", "150x6", "150x7"]);
+  assert.deepEqual(flat("150x7, 6, 7"), ["150x7", "150x6", "150x7"]);
+  assert.deepEqual(flat("two sets 150x7 x6"), ["150x7", "150x6"]);
+  assert.deepEqual(flat("110x8 x3"), ["110x8", "110x8", "110x8"]);
+  assert.deepEqual(flat("3 sets: 110x8 x3"), ["110x8", "110x8", "110x8"]);
+  assert.deepEqual(flat("135x8, 3 sets"), ["135x8", "135x8", "135x8"]);
+});

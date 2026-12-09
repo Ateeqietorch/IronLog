@@ -467,10 +467,36 @@ const PATTERNS = [
 ];
 const count = (c) => (c == null ? 1 : WORDS[String(c).toLowerCase()] ?? Number(c));
 
+// "150x7 x6 x7", "150x7/6/7", "150x7, 6, 7": one weight, a rep per set.
+// "110x8 x3" stays 3 sets of 8 unless the note says how many sets there were
+// ("two sets 150x7 x6") and that count matches a list of reps instead.
+const CHAIN = new RegExp(String.raw`\b${N}${X}(\d+)((?:\s*[x×/]\s*\d+(?!\s*(?:lbs?|#)|\s*(?:sets?|reps?|times)\b|\.\d|\d)|\s*,\s*\d+(?!\s*(?:lbs?|#)?\s*[x×]|\s*(?:sets?|reps?|times)\b|\.\d|\d))+)`, "gi");
+const STATED = new RegExp(String.raw`\b${CNT}\s+(?:working\s+)?sets?\s*(?:of|:|,|-|—)?\s*$`, "i");
+function repChains(src) {
+  const out = [];
+  for (const m of src.matchAll(CHAIN)) {
+    const extras = [...m[3].matchAll(/([x×/,])\s*(\d+)/gi)];
+    const stated = src.slice(Math.max(0, m.index - 30), m.index).match(STATED);
+    const want = stated ? count(stated[1]) : null;
+    const reps = [Number(m[2]), ...extras.map((x) => Number(x[2]))];
+    const onlyX = extras.every((x) => /[x×]/i.test(x[1]));
+    // A single "x3" after LxR is a set count, unless the stated set count says otherwise.
+    if (onlyX && extras.length === 1 && (want == null || want === reps[1])) continue;
+    if (want != null && want !== reps.length) continue;
+    const L = Number(m[1]);
+    if (!(L >= 0 && L <= 1500) || reps.some((r) => !(r >= 1 && r <= 60))) continue;
+    const b = m.index + m[0].length;
+    const perSide = SIDE_AFTER.test(src.slice(b));
+    out.push({ a: m.index, b, sets: reps.map((r, i) => ({ at: m.index + i / 100, n: 1, load: L, reps: r, ...(perSide ? { perSide: true } : {}) })) });
+  }
+  return out;
+}
+
 export function parseNoteSets(text) {
   const src = String(text ?? "");
   const taken = [];
   const found = [];
+  for (const c of repChains(src)) { taken.push([c.a, c.b]); found.push(...c.sets); }
   for (const { re, f } of PATTERNS) {
     for (const m of src.matchAll(re)) {
       const a = m.index, b = m.index + m[0].length;

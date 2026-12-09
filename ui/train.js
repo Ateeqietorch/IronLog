@@ -305,7 +305,7 @@ function upNext(s) {
   const items = s.exercises.map((x, i) => {
     if (i === s.cur) return "";
     const p = x.plan?.sets?.[x.logged.length] ?? x.plan?.sets?.[0];
-    const right = x.stopped ? (x.logged.length ? `stopped · ${x.logged.length} of ${x.stopped.of}` : "skipped") : isDone(x) ? `${x.logged.length} sets` : p ? `${x.sets} × ${p.reps} · ${fmt(p.load)}` : `${x.sets} sets`;
+    const right = x.stopped ? (x.logged.length ? `stopped · ${x.logged.length} of ${x.stopped.of}` : "skipped") : isDone(x) ? `${x.logged.length} sets` : p?.test ? `test ${fmt(p.load)} × ${p.reps}${x.sets > 1 ? ` + ${x.sets - 1} more` : ""}` : p ? `${x.sets} × ${p.reps} · ${fmt(p.load)}` : `${x.sets} sets`;
     const tag = x.superset ? ` <i class="ti ti-link mut" aria-label="superset"></i>` : "";
     const lever = !isDone(x) && x.label ? ` <span class="lever-mini ${LEVER_CLASS[x.lever] ?? ""}">${esc(x.label)}</span>` : "";
     return `<button data-jump="${i}" class="${isDone(x) ? "done-row" : ""}"><span>${x.stopped ? `<i class="ti ti-hand-stop stopped" aria-hidden="true"></i>` : isDone(x) ? `<i class="ti ti-circle-check" aria-hidden="true"></i>` : ""}${esc(x.ex?.name ?? x.name)}${tag}${x.userNote ? ` <i class="ti ti-note mut" aria-label="has a note"></i>` : ""}${lever}</span><span class="mut">${right}</span></button>`;
