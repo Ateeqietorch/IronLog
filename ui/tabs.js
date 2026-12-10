@@ -1,7 +1,7 @@
 // History, Progress, Coach, and Settings (DESIGN-SPEC.md §4, §5.8, §5.9).
 import { state, setSettings, newBlock, deloadNow, updateSessionNotes, liveDirectives, removeDirective, addDirective, directives as resolved, planFor, suggestNext, today, hasProgramBackup, restorePreviousProgram } from "./store.js";
 import { describeDirective, niceMuscleName } from "../engine/directives.js";
-import { GROWN, LANDMARKS, directSetsByWeek, weekOf, shiftWeek } from "../engine/volume.js";
+import { GROWN, rollingWeeks, growthStatus } from "../engine/volume.js";
 import { rirFor } from "../engine/block.js";
 import { PROGRAM_TYPES, TYPE_IDS, typeOf, suggestNextType, dayModeOf } from "../engine/programs.js";
 import { e1rm } from "../engine/model.js";
@@ -67,43 +67,68 @@ function historyNotesSheet(s, dayLabel) {
 }
 
 let showAllLifts = false;
-let directWeekBack = 0; // 0 = this week, 1 = last week…
 let planView = "plan"; // plan | progress | program
-let withSecondary = false; // sets list: direct only, or the 7-day count with half credit for secondary muscles
+let progWindow = "week"; // week (last 7 days) | month (last 4 weeks)
 
-// Direct working sets per muscle, Monday–Sunday weeks. Prime movers only
-// (an exercise counts for the muscles it mainly trains), every logged set.
-function directSetsHtml() {
-  const byWeek = directSetsByWeek(state.normSets ?? [], state.index);
-  const thisWk = weekOf(today());
-  const wk = shiftWeek(thisWk, -directWeekBack);
-  const get = (w, m) => byWeek.get(w)?.[m]?.sets ?? 0;
-  const prior = [1, 2, 3, 4].map((n) => shiftWeek(wk, -n));
-  const muscles = Object.keys(LANDMARKS).filter((m) => GROWN.includes(m) || get(wk, m) > 0 || prior.some((w) => get(w, m) > 0));
-  const rows = muscles.map((m) => {
-    const n = get(wk, m), last = get(prior[0], m);
-    const avg = Math.round((prior.reduce((t, w) => t + get(w, m), 0) / 4) * 10) / 10;
-    const d = n - last;
-    return `<button class="row drow" data-dmuscle="${esc(m)}"><span>${esc(cap(niceMuscleName(m)))}<br><span class="mut" style="font-size:12px">Prior week ${last}${d && directWeekBack ? ` <span class="${d > 0 ? "up" : "down"}">(${d > 0 ? "+" : ""}${d})</span>` : ""} · 4-week avg ${avg}</span></span><span class="r"><span class="num" style="font-size:22px;color:${n ? "var(--silver)" : "var(--steel)"}">${n}</span><br>sets</span></button>`;
+// Muscles in the order you train them, so the list reads like your split.
+const GROUPS = [
+  ["Push", ["chest", "front-delts", "side-delts", "triceps"]],
+  ["Pull", ["lats", "upper-back", "rear-delts", "biceps"]],
+  ["Legs", ["quads", "hamstrings", "glutes", "calves"]],
+  ["Other", ["adductors", "abs", "traps", "forearms", "lower-back"]],
+];
+const STATUS = {
+  below: { label: "Below growth range", cls: "down" },
+  growing: { label: "In growth range", cls: "up" },
+  over: { label: "Above recovery limit", cls: "down" },
+  none: { label: "Extra work", cls: "" },
+};
+const n1 = (x) => Math.round(x * 10) / 10;
+
+// Progress: every logged set, counted over rolling windows that end today
+// (not calendar weeks, which undercount early in the week). Full credit for
+// the muscles an exercise mainly trains; indirect work is shown separately.
+function progressHtml() {
+  const weeks = rollingWeeks(state.normSets ?? [], state.index, today(), 8);
+  const month = progWindow === "month";
+  const cur = (m) => month ? weeks.slice(0, 4).reduce((t, w) => t + (w.perMuscle[m]?.sets ?? 0), 0) / 4 : weeks[0].perMuscle[m]?.sets ?? 0;
+  const prev = (m) => month ? weeks.slice(4, 8).reduce((t, w) => t + (w.perMuscle[m]?.sets ?? 0), 0) / 4 : weeks[1].perMuscle[m]?.sets ?? 0;
+  let inRange = 0, tracked = 0;
+  const row = (m) => {
+    const v = n1(cur(m)), p = n1(prev(m)), st = growthStatus(m, v), d = n1(v - p);
+    if (st.state !== "none") { tracked++; if (st.state === "growing") inRange++; }
+    const scale = Math.max(st.max, v, 1);
+    const pct = (x) => Math.min(100, Math.round((x / scale) * 100));
+    const band = st.state === "none" ? "" : `<b class="band" style="left:${pct(st.min)}%;width:${pct(st.max) - pct(st.min)}%"></b>`;
+    const what = st.state === "below" ? `${STATUS.below.label} · ${st.need} more to reach ${st.min}` : STATUS[st.state].label;
+    const weekly = month ? `<br><span class="mut" style="font-size:12px">By week: ${weeks.slice(0, 4).map((w) => w.perMuscle[m]?.sets ?? 0).reverse().join(" → ")}</span>` : "";
+    return `<button class="row drow" data-dmuscle="${esc(m)}"><span style="flex:1;min-width:0">${esc(cap(niceMuscleName(m)))}<br><span class="${STATUS[st.state].cls}" style="font-size:12px">${esc(what)}</span>${weekly}<div class="vbar gbar" aria-hidden="true">${band}<i class="done ${st.state}" style="width:${pct(v)}%"></i></div></span><span class="r"><span class="num" style="font-size:24px;color:${v ? "var(--silver)" : "var(--steel)"}">${v}</span><br>${month ? "avg/wk" : "sets"}${d ? `<br><span class="${d > 0 ? "up" : "down"}" style="font-size:12px">${d > 0 ? "+" : ""}${d} vs ${month ? "prior 4 wks" : "prior 7 days"}</span>` : ""}</span></button>`;
+  };
+  const sections = GROUPS.map(([title, ms]) => {
+    const show = ms.filter((m) => GROWN.includes(m) || weeks.some((w) => (w.perMuscle[m]?.sets ?? 0) > 0));
+    return show.length ? `<div class="group-title">${title}</div><div class="rows">${show.map(row).join("")}</div>` : "";
   }).join("");
-  const end = shiftWeek(wk, 1);
-  const label = directWeekBack === 0 ? "This week" : directWeekBack === 1 ? "Last week" : `Week of ${fmtDate(wk)}`;
-  const sunday = new Date(Date.parse(end + "T00:00:00Z") - 864e5).toISOString().slice(0, 10);
-  return `<div class="group-title">Sets per muscle, by week</div>
-    <div class="mut" style="font-size:13px;margin:-4px 16px 8px">Every logged working set, counted only for the muscles the exercise mainly trains (bench counts for chest, not triceps). Saved workouts only.</div>
-    <div class="wk-nav"><button class="icon-btn" id="dw-prev" aria-label="Previous week"><i class="ti ti-chevron-left" aria-hidden="true"></i></button><span><b>${esc(label)}</b><br><span class="mut" style="font-size:12px">${esc(fmtDate(wk))} – ${esc(fmtDate(sunday))}</span></span><button class="icon-btn" id="dw-next" aria-label="Next week" ${directWeekBack === 0 ? "disabled" : ""}><i class="ti ti-chevron-right" aria-hidden="true"></i></button></div>
-    <div class="rows">${rows || `<div class="row mut">Log a workout to see sets per muscle.</div>`}</div>`;
+  const from = month ? weeks[3].from : weeks[0].from;
+  const seg = (v, label) => `<button data-win="${v}" aria-pressed="${progWindow === v}">${label}</button>`;
+  return `<div class="seg" style="margin:4px 12px 6px" role="group" aria-label="Time window">${seg("week", "Last 7 days")}${seg("month", "Last 4 weeks")}</div>
+    <section class="card plan-card" style="margin:6px 12px">
+      <div class="ex-name">${inRange} of ${tracked} muscles in the growth range</div>
+      <p class="review-txt mut">${esc(fmtDate(from))} – today. ${month ? "Average sets per week." : "Hard sets per muscle."} The shaded band is the growth range: from the minimum that builds muscle up to the most you can recover from. Tap a muscle for its exercises.</p>
+    </section>
+    ${sections}`;
 }
 
 function directMuscleSheet(m) {
-  const byWeek = directSetsByWeek(state.normSets ?? [], state.index);
-  const wk = shiftWeek(weekOf(today()), -directWeekBack);
-  const weeks = Array.from({ length: 8 }, (_, i) => shiftWeek(wk, -i));
-  const max = Math.max(1, ...weeks.map((w) => byWeek.get(w)?.[m]?.sets ?? 0));
-  const hist = weeks.map((w) => { const n = byWeek.get(w)?.[m]?.sets ?? 0; return `<div class="row"><span>${esc(fmtDate(w))}<div class="vbar" aria-hidden="true"><i style="width:${Math.round((n / max) * 100)}%"></i></div></span><span class="r num" style="font-size:18px;color:var(--silver)">${n}</span></div>`; }).join("");
-  const ex = Object.entries(byWeek.get(wk)?.[m]?.byExercise ?? {}).sort((a, b) => b[1] - a[1]).map(([id, n]) => `<div class="row"><span>${esc(nameOf(id))}</span><span class="r">${n} set${n === 1 ? "" : "s"}</span></div>`).join("");
-  sheet(`<h2>${esc(cap(niceMuscleName(m)))}</h2><div class="sub">Direct working sets per week</div>
-    <div class="label">Exercises, week of ${esc(fmtDate(wk))}</div><div class="rows">${ex || `<div class="row mut">No direct sets that week.</div>`}</div>
+  const weeks = rollingWeeks(state.normSets ?? [], state.index, today(), 8);
+  const cur = weeks[0].perMuscle[m] ?? { sets: 0, indirect: 0, byExercise: {} };
+  const st = growthStatus(m, cur.sets);
+  const max = Math.max(1, st.max, ...weeks.map((w) => w.perMuscle[m]?.sets ?? 0));
+  const hist = weeks.map((w, i) => { const n = w.perMuscle[m]?.sets ?? 0; return `<div class="row"><span>${i === 0 ? "Last 7 days" : `${esc(fmtDate(w.from))} – ${esc(fmtDate(w.to))}`}<div class="vbar" aria-hidden="true"><i style="width:${Math.round((n / max) * 100)}%"></i></div></span><span class="r num" style="font-size:18px;color:var(--silver)">${n}</span></div>`; }).join("");
+  const ex = Object.entries(cur.byExercise).sort((a, b) => b[1] - a[1]).map(([id, n]) => `<div class="row"><span>${esc(nameOf(id))}</span><span class="r">${n} set${n === 1 ? "" : "s"}</span></div>`).join("");
+  const range = st.state === "none" ? "" : ` · growth range ${st.min}–${st.max} a week`;
+  sheet(`<h2>${esc(cap(niceMuscleName(m)))}</h2><div class="sub">${cur.sets} sets in the last 7 days${range}</div>
+    <div class="label">Exercises, last 7 days</div><div class="rows">${ex || `<div class="row mut">No direct sets in the last 7 days.</div>`}</div>
+    ${cur.indirect ? `<p class="mut" style="font-size:13px;margin:8px 4px">Also about ${cur.indirect} sets of indirect work from other exercises (not counted above).</p>` : ""}
     <div class="label">Last 8 weeks</div><div class="rows">${hist}</div>`);
 }
 // Plan tab: the block, your schedule, every muscle's volume against its
@@ -157,8 +182,8 @@ export function renderProgress(root) {
   };
   const live = state.session && !state.session.saved;
   const muscleRows = muscles.map(([m, x]) => `<button class="row mrow" data-muscle="${esc(m)}"><span>${esc(cap(niceMuscleName(m)))}${x.level === "specialize" ? ` <span class="pill lever up">Priority</span>` : x.level === "maintain" ? ` <span class="pill">Maintain</span>` : ""}<br><span class="mut" style="font-size:12px">~${Math.round(x.perSession)} sets a session · ${x.freq < 1 ? "less than once a week" : `${Math.round(x.freq * 10) / 10}× a week`}${live && x.today >= 1 ? ` · ${Math.round(x.today)} today` : ""}</span>${bar(x)}</span><span class="r"><span class="num" style="font-size:22px;color:var(--silver)">${Math.round(x.done7)}</span><br>of ~${Math.round(x.weeklyTarget)}/wk</span></button>`).join("");
-  const volume = plan ? `<div class="group-title">Sets per muscle, last 7 days</div>
-    <div class="mut" style="font-size:13px;margin:-4px 16px 8px">Bar: done. Line: minimum to grow. Red tick: this week's target, which moves with your feedback after each workout.</div>
+  const volume = plan ? `<div class="group-title">Coach's weekly set targets</div>
+    <div class="mut" style="font-size:13px;margin:-4px 16px 8px">How the coach plans: it gives half credit for muscles an exercise also works, so these numbers run a little higher than Progress. Bar: done. Line: minimum to grow. Red tick: this week's target.</div>
     <div class="rows">${muscleRows}</div>` : "";
 
   const dirsLive = liveDirectives();
@@ -186,14 +211,13 @@ export function renderProgress(root) {
   const lifts = entries.slice(0, showAllLifts ? entries.length : 10).map((x) => `<div class="row"><span>${esc(nameOf(x.id))}${x.side !== "both" ? ` (${x.side})` : ""}<br><span class="mut" style="font-size:13px">${x.n} sessions · last ${x.last ? esc(fmtDate(x.last)) : "—"}</span></span><span class="r"><span class="num" style="font-size:22px;color:var(--silver)">${Math.round(x.e)}</span><br>est. 1-rep max</span></div>`).join("");
 
   const seg = (v, label) => `<button data-view="${v}" aria-pressed="${planView === v}">${label}</button>`;
-  const volToggle = `<div class="rows" style="margin-top:10px">${toggleRow("pl-secondary", "Include secondary muscles", "Last 7 days with half credit for muscles an exercise also works, against this week's targets", withSecondary)}</div>`;
   const progDays = state.program.days.map((d) => `<div class="group-title">${esc(d.label)}</div>${dayModeOf(d.key) ?? dayModeOf(d.label) ? `<div class="mut" style="font-size:13px;margin:0 16px 6px">${esc(typeOf(dayModeOf(d.key) ?? dayModeOf(d.label)).about)}</div>` : ""}<div class="rows">${d.exercises.map((e) => `<div class="row"><span>${esc(e.name)}</span><span class="r">${e.sets} × ${e.repRange[0]}–${e.repRange[1]}</span></div>`).join("")}</div>`).join("");
   const syncLine = state.programSync === "ok" ? "Saved to your sheet, so it's the same on every device." : state.programSync === "local" ? "Saved on this phone only: the sheet's Program tab needs the latest backend (see DEPLOY-BACKEND.md)." : "";
   const views = {
     plan: `${blockCard}${typeCard}
       ${plan?.deloadSignal && !b?.deload ? `<div class="notice warn">${esc(plan.deloadSignal.reason)} Consider a deload.</div>` : ""}
-      ${sched}${dirs}`,
-    progress: `${withSecondary ? volume : directSetsHtml()}${volToggle}
+      ${sched}${volume}${dirs}`,
+    progress: `${progressHtml()}
       <div class="group-title">Strength by exercise, most recent first</div><div class="rows">${lifts || `<div class="row">Log a workout to see your strength estimates.</div>`}</div>
       ${entries.length > 10 && !showAllLifts ? `<button class="link" id="pl-all" style="margin:8px 16px">Show all ${entries.length}</button>` : ""}`,
     program: `${syncLine ? `<div class="mut" style="font-size:13px;margin:8px 16px 0">${esc(syncLine)}</div>` : ""}${progDays}
@@ -204,7 +228,7 @@ export function renderProgress(root) {
     <div class="seg" style="margin:4px 12px 6px" role="group" aria-label="Plan view">${seg("plan", "Plan")}${seg("progress", "Progress")}${seg("program", "Program")}</div>
     ${views[planView] ?? views.plan}<div style="height:16px"></div>`;
   root.querySelectorAll("[data-view]").forEach((x) => x.addEventListener("click", () => { planView = x.dataset.view; renderProgress(root); }));
-  root.querySelector("#pl-secondary")?.addEventListener("change", (ev) => { withSecondary = ev.target.checked; renderProgress(root); });
+  root.querySelectorAll("[data-win]").forEach((x) => x.addEventListener("click", () => { progWindow = x.dataset.win; renderProgress(root); }));
   root.querySelector("#pl-edit-prog")?.addEventListener("click", () => askAbout("Change my program: "));
   root.querySelector("#pl-restore-prog")?.addEventListener("click", () => { if (confirm("Put back the program you had before the Strength/Tempo split? Your logged workouts stay as they are.")) { restorePreviousProgram(); toast("Previous program restored"); renderProgress(root); } });
   root.querySelector("#settings-btn").onclick = settingsSheet;
@@ -227,8 +251,6 @@ export function renderProgress(root) {
   root.querySelectorAll("[data-rmdir]").forEach((x) => x.addEventListener("click", () => { if (confirm("Remove this rule?")) { removeDirective(x.dataset.rmdir); toast("Removed"); } }));
   root.querySelectorAll(".mrow").forEach((x) => x.addEventListener("click", () => muscleSheet(x.dataset.muscle, plan)));
   root.querySelectorAll(".drow").forEach((x) => x.addEventListener("click", () => directMuscleSheet(x.dataset.dmuscle)));
-  root.querySelector("#dw-prev")?.addEventListener("click", () => { directWeekBack += 1; renderProgress(root); });
-  root.querySelector("#dw-next")?.addEventListener("click", () => { directWeekBack = Math.max(0, directWeekBack - 1); renderProgress(root); });
 }
 
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);

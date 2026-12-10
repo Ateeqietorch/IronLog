@@ -39,3 +39,35 @@ test("left and right of a unilateral set count once", () => {
   ];
   assert.equal(directSetsByWeek(sets, index).get("2026-12-07")["side-delts"].sets, 3);
 });
+
+import { directSetsBetween, rollingWeeks, growthStatus } from "../engine/volume.js";
+
+test("progress counts a rolling 7 days, not the calendar week", () => {
+  // Thursday Dec 10: last Friday's and Sunday's sets still count.
+  const sets = [
+    set("2026-12-04", "barbell-bench-press", 0), set("2026-12-04", "barbell-bench-press", 1),
+    set("2026-12-06", "barbell-bench-press", 0),
+    set("2026-12-08", "barbell-bench-press", 0),
+    set("2026-12-03", "barbell-bench-press", 0), // 8 days ago: previous window
+  ];
+  const [now, before] = rollingWeeks(sets, index, "2026-12-10", 2);
+  assert.equal(now.from, "2026-12-04");
+  assert.equal(now.perMuscle.chest.sets, 4);
+  assert.equal(before.perMuscle.chest.sets, 1);
+});
+
+test("indirect work is kept apart from direct sets", () => {
+  const sets = [set("2026-12-08", "barbell-bench-press", 0), set("2026-12-08", "barbell-bench-press", 1)];
+  const w = directSetsBetween(sets, index, "2026-12-08", "2026-12-08");
+  const contrib = index.byId.get("barbell-bench-press").contributions;
+  const ind = Object.keys(contrib).find((m) => contrib[m] < 1);
+  assert.equal(w[ind].sets, 0);
+  assert.equal(w[ind].indirect, Math.round(2 * contrib[ind] * 10) / 10);
+});
+
+test("growth status against the landmarks", () => {
+  assert.deepEqual(growthStatus("chest", 6), { state: "below", min: 8, max: 22, need: 2 });
+  assert.equal(growthStatus("chest", 12).state, "growing");
+  assert.equal(growthStatus("chest", 30).state, "over");
+  assert.equal(growthStatus("adductors", 4).state, "none");
+});

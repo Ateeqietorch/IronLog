@@ -344,10 +344,9 @@ export function shiftWeek(week, n) {
   return new Date(Date.parse(week + "T00:00:00Z") + n * 7 * 864e5).toISOString().slice(0, 10);
 }
 
-// Returns Map(weekStart -> { [muscle]: { sets, byExercise: { [id]: n } } }).
-export function directSetsByWeek(sets, index) {
-  // Per exercise per day: two-sided sets count each, one-sided sets count
-  // the busier side (L and R logged for the same set are one set).
+// Per exercise per day: two-sided sets count each, one-sided sets count the
+// busier side (L and R logged for the same set are one set).
+function setsPerExerciseDay(sets) {
   const perDay = new Map();
   for (const s of sets) {
     const k = `${s.date}|${s.id}`;
@@ -355,12 +354,59 @@ export function directSetsByWeek(sets, index) {
     if (s.side === "L" || s.side === "R") c[s.side] += 1; else c.both += 1;
     perDay.set(k, c);
   }
-  const out = new Map();
-  for (const c of perDay.values()) {
+  return [...perDay.values()].map((c) => ({ date: c.date, id: c.id, n: c.both + Math.max(c.L, c.R) })).filter((c) => c.n > 0);
+}
+
+export function addDays(date, n) {
+  return new Date(Date.parse(String(date).slice(0, 10) + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+}
+
+// Sets per muscle between two dates (both included), the same way the
+// weekly count works: every logged set, full credit for the muscles an
+// exercise mainly trains. `indirect` adds up the muscles it also works, at
+// the exercise's share (a bench set is ~half a triceps set).
+// Returns { [muscle]: { sets, indirect, byExercise: { [id]: n } } }.
+export function directSetsBetween(sets, index, from, to) {
+  const out = {};
+  for (const c of setsPerExerciseDay(sets)) {
+    if (c.date < from || c.date > to) continue;
     const ex = index.byId.get(c.id);
     if (!ex) continue;
-    const n = c.both + Math.max(c.L, c.R);
-    if (!n) continue;
+    for (const [m, f] of Object.entries(ex.contributions ?? {})) {
+      const x = (out[m] ??= { sets: 0, indirect: 0, byExercise: {} });
+      if (f >= 1) { x.sets += c.n; x.byExercise[c.id] = (x.byExercise[c.id] ?? 0) + c.n; }
+      else x.indirect = r1(x.indirect + c.n * f);
+    }
+  }
+  return out;
+}
+
+// Rolling 7-day windows ending on `date`, newest first: [{ from, to, perMuscle }].
+export function rollingWeeks(sets, index, date, count = 4) {
+  return Array.from({ length: count }, (_, i) => {
+    const to = addDays(date, -7 * i), from = addDays(to, -6);
+    return { from, to, perMuscle: directSetsBetween(sets, index, from, to) };
+  });
+}
+
+// Where a weekly set count sits against the muscle's landmarks: under the
+// minimum that grows it, in the growth range, or past what most people
+// recover from.
+export function growthStatus(muscle, setsPerWeek) {
+  const lm = LANDMARKS[muscle];
+  if (!lm || !(lm[1] > 0)) return { state: "none", min: 0, max: lm?.[3] ?? 0, need: 0 };
+  const [, min, , max] = lm;
+  const state = setsPerWeek < min ? "below" : setsPerWeek > max ? "over" : "growing";
+  return { state, min, max, need: Math.max(0, Math.ceil(min - setsPerWeek)) };
+}
+
+// Returns Map(weekStart -> { [muscle]: { sets, byExercise: { [id]: n } } }).
+export function directSetsByWeek(sets, index) {
+  const out = new Map();
+  for (const c of setsPerExerciseDay(sets)) {
+    const ex = index.byId.get(c.id);
+    if (!ex) continue;
+    const n = c.n;
     const wk = weekOf(c.date);
     if (!out.has(wk)) out.set(wk, {});
     const w = out.get(wk);

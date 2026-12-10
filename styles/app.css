@@ -253,6 +253,11 @@ body:not([data-tab="train"]) .app.resting { padding-bottom: calc(68px + env(safe
 .vbar b { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--steel); }
 .vbar b.tgt { background: var(--red); }
 .mrow { width: 100%; text-align: left; align-items: center; }
+.drow { width: 100%; text-align: left; align-items: center; }
+.gbar { height: 8px; width: 100%; max-width: none; margin-top: 8px; }
+.gbar b.band { top: 0; height: 8px; width: auto; border-radius: 3px; background: #2f4a34; opacity: .9; }
+.gbar i { z-index: 1; height: 4px; top: 2px; }
+.gbar i.below { background: var(--warn); } .gbar i.growing { background: var(--done); } .gbar i.over { background: var(--red); } .gbar i.none { background: var(--silver-2); }
 .check-line { margin: 0 10px 8px; width: calc(100% - 20px); align-items: center; }
 .check-line span { -webkit-line-clamp: 2; }
 .check-line .ti-chevron-right { margin-left: auto; color: var(--steel); }
