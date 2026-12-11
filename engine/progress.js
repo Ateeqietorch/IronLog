@@ -213,7 +213,7 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     // Keep sets in the range: a set that would fall under it gets a lighter load.
     const t0 = out.find((x) => x.load === topLoad) ?? out[0];
     const E1 = (effOf(t0.load) * (1 + (t0.reps + r) / k)) / decay ** out.indexOf(t0);
-    for (let i = 1; i < out.length; i++) {
+    for (let i = 0; i < out.length; i++) {
       if (out[i].reps >= lo - 1) continue;
       const lighter = [...lad].reverse().find((c) => c.eff < effOf(out[i].load) && repsAt(E1, c.eff, k, decay, i, r) >= lo);
       if (lighter) {

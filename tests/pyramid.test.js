@@ -68,3 +68,22 @@ test("during the workout a missed set lowers the rest of the pyramid but keeps i
   const same = adjustPyramid(plan, { index: 1, load: 155, reps: 7 }, plan.sets[1], ex);
   assert.equal(same, plan, "within a rep: nothing changes");
 });
+
+test("set 1 is never planned under the rep range: a lighter weight that fits instead", async () => {
+  const { decide, exerciseHistory } = await import("../engine/progress.js");
+  const ex = index.byId.get("lying-leg-curl");
+  const rows = [[110, 8, 0], [110, 8, 0], [110, 8, 0], [110, 10, 2], [130, 7, 2]].map(([load, reps, rir], k) => ({ date: "2026-12-04", id: ex.id, side: "both", setIndex: k, load, reps, rir }));
+  const d = decide({ ex, history: exerciseHistory(rows, ex.id), repRange: [8, 12], rir: 2, sets: 4, date: "2026-12-11" });
+  assert.ok(d.sets[0].reps >= 7, `set 1 fits the range: ${d.sets.map((x) => `${x.load}x${x.reps}`)}`);
+});
+
+test("a session noted as tempo / eccentric is tempo context, not read as normal sets", async () => {
+  const { normalizeRows } = await import("../engine/replay.js");
+  const { sets } = normalizeRows([
+    { date: "2026-12-04", day: "Legs B", exercise: "Lying leg curl", set: 1, weight: 110, reps: 8, notes: "Did 3 sets at an eccentric tempo of 4" },
+    { date: "2026-12-04", day: "Legs B", exercise: "Lying leg curl", set: 2, weight: 110, reps: 8 },
+    { date: "2026-11-25", day: "Legs", exercise: "Lying leg curl", set: 1, weight: 110, reps: 11 },
+  ], index);
+  assert.ok(sets.filter((s) => s.date === "2026-12-04").every((s) => s.tempo));
+  assert.ok(!sets.find((s) => s.date === "2026-11-25").tempo);
+});

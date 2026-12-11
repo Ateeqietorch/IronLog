@@ -25,6 +25,16 @@ export function parseSided(v) {
 export function normalizeRows(rows, index, aliasDecisions = {}) {
   const out = [];
   const unresolved = new Map();
+  // Sessions you noted as slow / tempo work (logged before tempo days had
+  // their own name): every set of that exercise that day is tempo context,
+  // so it's never read as a normal-speed set on a strength day.
+  const TEMPO_NOTE = /\btempo\b|eccentric|\bnegatives?\b|\b\d-\d-\d-\d\b|slow (?:lowering|negative|down)/i;
+  const tempoKey = new Set();
+  for (const r of rows) {
+    if (!r.notes || !TEMPO_NOTE.test(String(r.notes))) continue;
+    const name = String(r.exercise ?? "").trim();
+    tempoKey.add(`${String(r.date).slice(0, 10)}|${name.toLowerCase()}`);
+  }
   for (const r of rows) {
     const name = String(r.exercise ?? "").trim();
     if (!name || !r.date) continue;
@@ -35,7 +45,8 @@ export function normalizeRows(rows, index, aliasDecisions = {}) {
     const rir = rpe == null || Number.isNaN(rpe) ? null : Math.max(0, 10 - rpe);
     const sides = Object.keys(w).filter((s) => n[s] != null);
     for (const side of sides) {
-      out.push({ date: String(r.date).slice(0, 10), id, side, ...(r.day ? { day: String(r.day) } : {}), setIndex: Math.max(0, Number(r.set) - 1 || 0), load: w[side], reps: n[side], rir });
+      const tempo = tempoKey.has(`${String(r.date).slice(0, 10)}|${name.toLowerCase()}`);
+      out.push({ date: String(r.date).slice(0, 10), id, side, ...(r.day ? { day: String(r.day) } : {}), ...(tempo ? { tempo: true } : {}), setIndex: Math.max(0, Number(r.set) - 1 || 0), load: w[side], reps: n[side], rir });
     }
   }
   out.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id) || a.side.localeCompare(b.side) || a.setIndex - b.setIndex);

@@ -417,7 +417,7 @@ export function contextHistory(all, timeline, type, dateCtx = null) {
 export function dayContexts(sets) {
   const out = new Map();
   for (const s of sets) {
-    const mode = s.day ? dayModeOf(String(s.day).replace(/ \(Override\)$/, "")) : null;
+    const mode = s.tempo ? "tempo-day" : s.day ? dayModeOf(String(s.day).replace(/ \(Override\)$/, "")) : null;
     if (!mode) continue;
     if (!out.has(s.id)) out.set(s.id, new Map());
     out.get(s.id).set(s.date, typeOf(mode).context);
