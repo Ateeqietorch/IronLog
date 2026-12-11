@@ -247,6 +247,35 @@ export function adjustFromPlan(plan, rec, planned, repRange, ex) {
   return { ...plan, sets, text };
 }
 
+// Pyramid sets climb in weight, so the usual "same load, ±1 rep" and
+// strength-model re-plans would flatten them. Instead the rest of the
+// pyramid keeps its reps and moves its weights by how far this set beat or
+// missed its target (2+ reps off). Matching or beating never lowers them.
+export function adjustPyramid(plan, rec, planned, ex, { bodyweight = 0, gymProfile = null } = {}) {
+  const d = planGap(rec, planned);
+  if (Math.abs(d) <= 1 && Number(rec.load) === Number(planned.load)) return plan;
+  const k = defaultK(ex.kClass);
+  const rir = Number.isFinite(Number(rec.rir)) && rec.rir !== "" && rec.rir != null ? Number(rec.rir) : planned.rir;
+  const shown = toEffective(ex, Number(rec.load), bodyweight) * (1 + (repsMin(rec.reps) + rir) / k);
+  const wanted = toEffective(ex, Number(planned.load), bodyweight) * (1 + (planned.reps + planned.rir) / k);
+  let ratio = shown / wanted;
+  if (ratio >= 1 && d <= 1) return plan;
+  ratio = Math.max(0.8, Math.min(1.1, ratio));
+  const lad = ladderFor(ex, gymProfile).map((v) => ({ logged: v, eff: toEffective(ex, v, bodyweight) })).filter((c) => c.eff > 0).sort((a, b) => a.eff - b.eff);
+  const snap = (ideal) => { let best = lad[0]; for (const c of lad) if (c.eff <= ideal + 1e-9) best = c; return best?.logged; };
+  const sets = plan.sets.map((s) => {
+    if (s.index <= rec.index) return s;
+    const load = snap(toEffective(ex, Number(s.load), bodyweight) * ratio) ?? s.load;
+    return load === s.load ? s : { ...s, load, adjusted: true };
+  });
+  const next = sets.find((s) => s.index > rec.index);
+  const unit = ex?.loadType === "dumbbell-pair" ? " lb each hand" : " lb";
+  const text = ratio > 1
+    ? `${rec.load}×${repsMin(rec.reps)} beat the plan, so the rest of the pyramid goes up.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`
+    : `${rec.load}×${repsMin(rec.reps)} came in under the plan, so the rest of the pyramid comes down a little.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`;
+  return { ...plan, sets, text };
+}
+
 // Log a set and recompute the sets that haven't started.
 export function logSet(session, exIdx, entry, now = null) {
   const s = structuredClone(session);
@@ -264,7 +293,9 @@ export function logSet(session, exIdx, entry, now = null) {
     const loggedSets = e.logged.map((l) => ({ index: l.index, load: l.load, reps: repsMin(l.reps), rir: l.rir }));
     const common = { exercise: e.ex, loggedSets, date: s.date, repRange: e.slot.repRange, bodyweight: s.bodyweight, gymProfile: s.gymProfile };
     const asPlanned = planned && Number(rec.load) === Number(planned.load) && repsMin(rec.reps) === planned.reps && (rec.rir == null || rec.rir === planned.rir);
-    if (asPlanned && e.plan && e.mode !== "manual") {
+    if (e.plan?.reason?.pyramid && planned && e.mode !== "manual") {
+      if (!asPlanned) e.plan = adjustPyramid(e.plan, rec, planned, e.ex, { bodyweight: s.bodyweight ?? 0, gymProfile: s.gymProfile });
+    } else if (asPlanned && e.plan && e.mode !== "manual") {
       // The set went exactly as prescribed, so the prediction was right and
       // the sets you were already shown stand. Re-running the model here only
       // moves numbers on rounding (9 → 8 reps) or swaps the load late in the

@@ -47,6 +47,53 @@ export const state = {
 };
 
 export function emit() { for (const f of state.listeners) f(state); }
+
+// ── Saving to your sheet ──────────────────────────────────────────────────
+// Every change saves on this phone first, then to the sheet. A sheet save
+// that fails used to be dropped silently, so a coach change could live only
+// in one browser and look "undone" elsewhere. Now a failed save is queued
+// and retried (next save, next start-up), and state.sheetSync says whether
+// the sheet is up to date so the app and the coach can tell you.
+const SYNC_Q = "il4:syncQueue";
+state.sheetSync = "ok"; state.sheetError = null; state.pendingSave = Promise.resolve(true);
+function queueSave(table, records) {
+  const q = ls.get(SYNC_Q, []).filter((x) => !(x.table === table && records.some((r) => r.key === x.key)));
+  ls.set(SYNC_Q, [...q, ...records.map((r) => ({ table, key: r.key, value: r.value }))].slice(-2000));
+}
+export function saveRemote(table, records) {
+  const p = (async () => {
+    try {
+      await tables.upsert(table, records);
+      await flushSaves();
+      return true;
+    } catch (e) {
+      queueSave(table, records);
+      state.sheetSync = "failing"; state.sheetError = String(e?.message ?? e);
+      emit();
+      return false;
+    }
+  })();
+  state.pendingSave = p;
+  return p;
+}
+export async function flushSaves() {
+  const q = ls.get(SYNC_Q, []);
+  if (!q.length) { if (state.sheetSync !== "ok") { state.sheetSync = "ok"; state.sheetError = null; emit(); } return true; }
+  const tablesIn = [...new Set(q.map((x) => x.table))];
+  let left = q;
+  for (const t of tablesIn) {
+    const recs = q.filter((x) => x.table === t).map((x) => ({ key: x.key, value: x.value }));
+    try { await tables.upsert(t, recs); left = left.filter((x) => x.table !== t); }
+    catch (e) { state.sheetError = `${t}: ${String(e?.message ?? e)}`; }
+  }
+  ls.set(SYNC_Q, left);
+  state.sheetSync = left.length ? "failing" : "ok";
+  if (!left.length) state.sheetError = null;
+  emit();
+  return !left.length;
+}
+// Wait for the latest save (the coach reports the real result).
+export async function lastSaveOk() { try { return await state.pendingSave; } catch { return false; } }
 export function subscribe(f) { state.listeners.add(f); return () => state.listeners.delete(f); }
 
 function rebuildModels() {
@@ -92,12 +139,13 @@ export async function boot({ fixture = null } = {}) {
     }).catch(() => {});
     // Feedback and directives live on the phone first and back up to the
     // sheet (older backends don't have these tables; that's fine).
+    flushSaves().catch(() => {});
     syncNutrition().then(() => runCheckIn());
     tables.list("Directives").then((recs) => {
       const remote = recs.map((r) => r.value).filter((d) => d?.id);
       const merged = mergeDirectives(remote, state.directives);
       const missing = state.directives.filter((d) => !remote.some((r) => r.id === d.id));
-      if (missing.length) tables.upsert("Directives", missing.map((d) => ({ key: d.id, value: d }))).catch(() => {});
+      if (missing.length) saveRemote("Directives", missing.map((d) => ({ key: d.id, value: d })));
       if (JSON.stringify(merged) !== JSON.stringify(state.directives)) { state.directives = merged; ls.set(K.directives, merged); refreshToday(); emit(); }
     }).catch(() => {});
     tables.list("Feedback").then((recs) => {
@@ -105,7 +153,7 @@ export async function boot({ fixture = null } = {}) {
       const mine = new Set(state.feedback.map((f) => f.id));
       const extra = remote.filter((f) => !mine.has(f.id));
       const missing = state.feedback.filter((f) => !remote.some((r) => r.id === f.id));
-      if (missing.length) tables.upsert("Feedback", missing.map((f) => ({ key: f.id, value: f }))).catch(() => {});
+      if (missing.length) saveRemote("Feedback", missing.map((f) => ({ key: f.id, value: f })));
       if (extra.length) { state.feedback = [...state.feedback, ...extra]; ls.set(K.feedback, state.feedback); refreshToday(); emit(); }
     }).catch(() => {});
     tables.list("Constraints").then((recs) => {
@@ -274,7 +322,7 @@ function planOneFresh(e, ctx, { extraRir = 0 } = {}) {
 export function setDirectives(list, { replan = true } = {}) {
   state.directives = list;
   ls.set(K.directives, list);
-  tables.upsert("Directives", list.map((d) => ({ key: d.id, value: d }))).catch(() => {});
+  saveRemote("Directives", list.map((d) => ({ key: d.id, value: d })));
   if (replan) { if (state.session?.saved) refreshPreview(); else refreshToday(); }
   emit();
 }
@@ -311,7 +359,7 @@ export function addFeedback(rec) {
   const next = existing ? { ...existing, ...rec, date } : { id: `f${Date.now().toString(36)}${(fbSeq++).toString(36)}`, ...rec, date };
   state.feedback = [...state.feedback.filter((f) => f !== existing), next].slice(-600);
   ls.set(K.feedback, state.feedback);
-  tables.upsert("Feedback", [{ key: next.id, value: next }]).catch(() => {});
+  saveRemote("Feedback", [{ key: next.id, value: next }]);
   if (rec.soreness != null) refreshToday();
   else if (state.session?.saved) refreshPreview();
   emit();
@@ -337,7 +385,7 @@ export function brainSnapshot() {
 export function setConstraints(list) {
   state.constraints = list;
   ls.set(K.constraints, list);
-  tables.upsert("Constraints", list.map((c) => ({ key: c.id, value: c }))).catch(() => {});
+  saveRemote("Constraints", list.map((c) => ({ key: c.id, value: c })));
   if (state.session && !state.session.saved && !anyLoggedIn(state.session)) startDay(state.session.dayKey, { persist: false, selection: state.session.selection });
   emit();
 }
@@ -559,7 +607,7 @@ function addToProgram(ex, c) {
 function setTrials(trials) {
   state.trials = trials;
   ls.set(K.trials, trials);
-  tables.upsert("Trials", trials.map((t) => ({ key: t.id, value: t }))).catch(() => {});
+  saveRemote("Trials", trials.map((t) => ({ key: t.id, value: t })));
 }
 
 // An exercise picked from the big database joins your own catalog so the
@@ -569,7 +617,7 @@ export function addExercise(ex) {
   const own = [...ls.get(K.own, []).filter((x) => x.id !== ex.id), ex];
   ls.set(K.own, own);
   state.index = indexCatalog(mergeCatalogs(own, CURATED));
-  tables.upsert("Exercises", [{ key: ex.id, value: ex }]).catch(() => {});
+  saveRemote("Exercises", [{ key: ex.id, value: ex }]);
 }
 
 // Record a trial or permanent swap in the program (not today's session).
@@ -644,7 +692,7 @@ export function restoreState(snap) {
   if (snap.program?.exercises) persistProgram(snap.program);
   setTrials(snap.trials);
   state.constraints = snap.constraints; ls.set(K.constraints, snap.constraints);
-  tables.upsert("Constraints", snap.constraints.map((c) => ({ key: c.id, value: c }))).catch(() => {});
+  saveRemote("Constraints", snap.constraints.map((c) => ({ key: c.id, value: c })));
   state.feedback = snap.feedback; ls.set(K.feedback, snap.feedback);
   if (snap.nutrition) { state.nutrition = snap.nutrition; saveNutrition(); }
   // Directives keep tombstones so a removal syncs: anything added since the
@@ -663,12 +711,12 @@ export function restoreState(snap) {
 function saveNutrition() {
   ls.set(K.nutrition, state.nutrition);
   const n = state.nutrition;
-  tables.upsert("Nutrition", [
+  saveRemote("Nutrition", [
     { key: "settings", value: { profile: n.profile, goal: n.goal, proteinPerLb: n.proteinPerLb } },
     { key: "checkins", value: { list: n.checkins.slice(-60) } },
     { key: "intake", value: { list: n.intake.slice(-120) } },
     { key: "saved", value: { list: (n.saved ?? []).slice(0, 200) } },
-  ]).catch(() => {});
+  ]);
 }
 
 // Pull the sheet copy when this phone has none (new phone, cleared browser).
@@ -855,7 +903,7 @@ export function persistProgram(storage, { push = true } = {}) {
   const at = new Date().toISOString();
   ls.set(PROGRAM_AT, at);
   if (state.index) state.program = loadProgram(state.index);
-  if (push) tables.upsert("Program", [{ key: "program", value: { exercises: storage.exercises, dayLabels: storage.dayLabels ?? {}, updatedAt: at } }]).catch(() => {});
+  if (push) saveRemote("Program", [{ key: "program", value: { exercises: storage.exercises, dayLabels: storage.dayLabels ?? {}, updatedAt: at } }]);
 }
 
 // Install a program seed once per device (data/seed-program.js), keeping the

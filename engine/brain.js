@@ -23,6 +23,7 @@ import { niceMuscleName as nice } from "./directives.js";
 import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf } from "./programs.js";
 import { tempoFor } from "./tempo.js";
 import { ladderFor } from "./prescribe.js";
+import { pyramidApplies, pyramidSets } from "./pyramid.js";
 
 export const DEFAULT_MINUTES = 75;
 export const MAX_SETS = 5; // per exercise per session
@@ -369,6 +370,12 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   let decision2 = decision;
   if (converted && decision.lever !== "calibrate") {
     decision2 = { ...decision, text: `First time at this ${typeOf(type).context === "tempo" ? "tempo" : "pause"}, so the weight starts from your normal sets converted (${typeOf(type).context === "tempo" ? "about 12% lighter" : "about 7% lighter"}) and set 1 checks it. ${decision.text ?? ""}`.trim(), reason: { ...decision.reason, converted: true } };
+  }
+  // Strength days: compounds pyramid (8, 6, 4, back-off 8) instead of
+  // straight sets. The heavy set is the reading, so no separate test set.
+  if (pyramidApplies({ ex, type, block, directives: dir }) && decision2.lever !== "calibrate") {
+    const p = pyramidSets({ ex, history, model, nSets: nSets ?? slot?.sets ?? 4, date, gymProfile, bodyweight });
+    if (p) decision2 = p;
   }
   // Program type technique on the last set (Metabolic: myo-reps; Stretch:
   // long-length partials) on machines and cables.

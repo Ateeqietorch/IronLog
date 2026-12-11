@@ -16,7 +16,7 @@ export const KINDS = Object.freeze([
 ]);
 // Optional tools the planner may use. "add-ons" = a short extra exercise for
 // a lagging small muscle on a day that doesn't otherwise train it.
-export const TECHNIQUES = Object.freeze(["myo-reps", "lengthened-partials", "supersets", "add-ons"]);
+export const TECHNIQUES = Object.freeze(["myo-reps", "lengthened-partials", "supersets", "add-ons", "pyramid"]);
 
 const SCOPES_KIND = ["all", "compound", "isolation"];
 const isScope = (s) => SCOPES_KIND.includes(s) || PATTERNS.includes(s) || /^[a-z0-9][a-z0-9-]*$/.test(s ?? "");
@@ -114,7 +114,7 @@ export function resolveDirectives(list = [], { defaults = {} } = {}) {
   const out = {
     schedule: { daysPerWeek: defaults.daysPerWeek ?? null, minutes: defaults.minutes ?? null },
     minReps: {}, repRanges: {}, priorities: {}, nudges: [], effortOffset: 0,
-    techniques: { "myo-reps": true, "lengthened-partials": true, supersets: true, "add-ons": true },
+    techniques: { "myo-reps": true, "lengthened-partials": true, supersets: true, "add-ons": true, pyramid: true },
     progression: defaults.progression ?? "balanced", blockWeeks: 5, deloadFrom: null, newBlockFrom: null, seeds: {},
     programType: DEFAULT_TYPE, programTimeline: programTimeline(list),
   };

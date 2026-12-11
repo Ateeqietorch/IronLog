@@ -198,6 +198,7 @@ export function renderProgress(root) {
     <div class="rows" style="margin-top:10px">
       ${toggleRow("pl-addons", "Extra sets for lagging muscles", "A short 2–3 set exercise on a day that doesn't train them", dir.techniques["add-ons"] !== false)}
       ${toggleRow("pl-supersets", "Supersets when short on time", "Pairs isolation exercises when a workout runs over your minutes", dir.techniques.supersets !== false)}
+      ${toggleRow("pl-pyramid", "Pyramid sets on strength days", "Compounds go 8, 6, 4 with the weight climbing, then a back-off 8", dir.techniques.pyramid !== false)}
       ${toggleRow("pl-tech", "Myo-reps and partials when stuck", "Added to the last set after a few sessions without progress", dir.techniques["myo-reps"] !== false)}
     </div>`;
 
@@ -247,6 +248,7 @@ export function renderProgress(root) {
   tech("pl-addons", ["add-ons"]);
   tech("pl-supersets", ["supersets"]);
   tech("pl-tech", ["myo-reps", "lengthened-partials"]);
+  tech("pl-pyramid", ["pyramid"]);
   root.querySelector("#pl-floor")?.addEventListener("click", () => numberSheet("No sets under this many reps", dir.minReps.all ?? 8, 3, 15, (v) => addDirective({ kind: "rep_floor", minReps: v, scope: "all" }), "Every rep range starts at least here. Sets that would fall under it get a lighter back-off weight."));
   root.querySelectorAll("[data-rmdir]").forEach((x) => x.addEventListener("click", () => { if (confirm("Remove this rule?")) { removeDirective(x.dataset.rmdir); toast("Removed"); } }));
   root.querySelectorAll(".mrow").forEach((x) => x.addEventListener("click", () => muscleSheet(x.dataset.muscle, plan)));

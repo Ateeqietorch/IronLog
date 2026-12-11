@@ -371,6 +371,7 @@ export function leverLabel(d) {
     case "intensify": return d.reason?.technique === "myo-reps" ? "+ Myo-reps" : "+ Partials";
     case "deload": return "Deload";
     case "calibrate": return "Calibrate";
+    case "pyramid": return "Pyramid";
     default: return "";
   }
 }

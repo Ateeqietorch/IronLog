@@ -11,7 +11,7 @@
 import {
   state, today, directives, liveDirectives, addDirective, removeDirective, applyProposal, addFeedback, planFor,
   addConstraint, removeConstraint, snapshotState, restoreState, brainSnapshot, ls,
-  nutritionView, setNutrition, logWeight, logIntake, addMeal, applyProgramEdits,
+  nutritionView, setNutrition, logWeight, logIntake, addMeal, applyProgramEdits, lastSaveOk,
 } from "./store.js";
 import { GOALS, ACTIVITY } from "../engine/nutrition.js";
 import { groceryPlan, SNACK_SWAPS, food } from "../engine/foods.js";
@@ -212,6 +212,7 @@ const RULES = [
   "- Program types (context.engine.block.type): every block has one. Volume (default: sets climb from minimum toward maximum, RIR 3→1). Tempo / Control (~3/4 of the sets, compounds 6–12 and isolation 8–15, RIR 2→1, a set tempo such as 3-1-1-0 = 3 s down, 1 s pause in the stretch, up with intent, no top hold; good for cranky joints or a lift that feels unsure). Metabolic / Density (isolation 15–30 with 60–90 s rest and myo-reps after the last set on machines/cables, compounds 8–12, RIR 2→0 on isolation). Stretch (normal sets with a 1–2 s pause in the stretch, long-length partials after the last set on machines/cables). Strength base (compounds 5–8 with ~3.5 min rest, isolation 10–15, ~4/5 of the sets, RIR 3→2). Switching starts a new block with test sets. Like-for-like rule: progress is only compared within the same context (tempo sets vs tempo sets), so lighter weights in a tempo block are not a step back; the first session in a new context starts from normal weights converted (~12% lighter for tempo, ~7% for a stretch pause) and set 1 checks it. Every tempo is 8 s a rep or less; tempo is a control and consistency tool, not extra growth by itself, and rotating types doesn't add growth on its own: Volume stays the default. A joint flag drops stretch pauses on exercises that load that joint. Each exercise's tempo is in today[].tempo.",
   "- Strength and Tempo days (context.engine.block.dayMode): a program day whose name contains \"Strength\" or \"Tempo\" (e.g. \"Push A — Strength\", \"Push B — Tempo\") overrides the block type for that day. Strength day: compounds 5–8, isolation 8–12, ~3 min rest on compounds, standard tempo, progression aims low in the range so the weight goes up often. Tempo day: compounds 8–12, isolation 10–15, the set tempo, progression adds reps at the same weight and adds weight only at the top of the range. Tempo-day sets are their own context (compared only with earlier tempo-day sets); the first tempo session starts ~12% lighter than normal sets and set 1 checks it. The lifter's own rep-range directives still win. Ateeq runs Push/Pull/Legs twice a week: the A round is Strength, the B round is Tempo. Keep that naming when editing days.",
   "- Time: over the minutes budget, isolation work becomes supersets, then sets come off muscles already ahead. Lagging muscles' exercises move earlier so they don't get cut.",
+  "Lasting by default: when the lifter asks to swap, add, drop or change something without saying \"just today\", make it lasting (edit_program or set_directive, or change_workout scope permanent) and say in your one-line reply that it sticks from now on. Use today-only only when they say so (today, this session, just this once). Strength days: compounds run a pyramid (8, 6, 4 with the weight climbing, then a back-off 8; 3 sets = 8, 6, 4). That is the default and needs no asking; a technique directive blocking \"pyramid\" turns it off. If a tool result has savedToSheet false, tell them the change is on this phone only until the sheet save goes through.",
   "How you change things: set_directive changes the engine's inputs (minimum reps, rep ranges, muscle priorities, sets per session, effort, schedule and minutes, techniques, progression style, block length, deload / new block, a starting seed for a new exercise); edit_program changes the program itself (any day, any time, including after today's workout: swap, add, remove, reorder, sets, rep ranges) and is the tool for every lasting change; change_workout changes today's session only (use scope today or trial; for a permanent change use edit_program); log_feedback records what they tell you. Each returns the recomputed plan: tell them the result in one line (e.g. 'Done: bench is now 175 × 9, 9, 8'). Use set_numbers only when they ask for specific numbers or the exercise has no history.",
   "mode: apply when the lifter asked for the change (they can undo it). propose when it's your own idea (they get Apply / Not now). Never claim something changed unless a tool applied it.",
   "Look before you explain: if they ask why a number is what it is, read get_plan or get_exercise and explain the lever and the last session it came from. Be proactive about real problems you see in context (a muscle far under its minimum, pain notes, a stalled lift, sessions over time) and propose the fix.",
@@ -413,7 +414,7 @@ function editProgramTool({ edits = [] }) {
   if (bad.length) return { error: bad[0] };
   const r = applyProgramEdits(edits);
   if (!r.applied.length) return { error: r.problems[0] ?? "Nothing changed." };
-  return { applied: r.applied, ...(r.problems.length ? { notApplied: r.problems } : {}), program: programText(), savedToSheet: state.programSync !== "local", today: todayPlanText() };
+  return { applied: r.applied, ...(r.problems.length ? { notApplied: r.problems } : {}), program: programText(), today: todayPlanText() };
 }
 
 async function remember({ note }) {
@@ -482,8 +483,11 @@ export async function runTool(name, input, sink) {
   }
   const snap = snapshotState();
   const out = await w.run(input);
-  if (!out?.error) sink.actions.push({ label, snap, undone: false });
-  return out;
+  if (out?.error) return out;
+  sink.actions.push({ label, snap, undone: false });
+  // Report whether it actually reached the sheet, not just this phone.
+  const saved = await lastSaveOk();
+  return { ...out, savedToSheet: saved, ...(saved ? {} : { warning: `Saved on this phone only; the sheet save failed (${state.sheetError ?? "unknown error"}). It will retry. Tell the lifter in one line.` }) };
 }
 
 // Apply a proposal the lifter tapped Apply on. Returns an error string or null.

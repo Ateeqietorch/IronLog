@@ -1,5 +1,5 @@
 // IronLog v3 entry point.
-import { state, boot, subscribe, retryPending } from "./store.js";
+import { state, boot, subscribe, retryPending, flushSaves } from "./store.js";
 import { renderTrain } from "./train.js";
 import { renderHistory, renderProgress } from "./tabs.js";
 import { renderCoach } from "./coach.js";
@@ -15,6 +15,15 @@ function render() {
   if (!state.index) return;
   setHaptics(state.settings.haptics);
   renderers[tab](view);
+  // A change that hasn't reached the sheet yet is only on this phone.
+  if (state.sheetSync === "failing") {
+    const b = document.createElement("button");
+    b.className = "secondary";
+    b.style.cssText = "display:block;width:calc(100% - 24px);margin:8px 12px;height:auto;padding:8px;font-size:13px;text-align:left";
+    b.textContent = `Changes saved on this phone only. The sheet save failed (${state.sheetError ?? "no connection"}). Tap to retry.`;
+    b.addEventListener("click", () => flushSaves().then((ok) => toast(ok ? "Saved to your sheet" : "Still can't reach your sheet")));
+    view.prepend(b);
+  }
 }
 
 document.querySelectorAll(".nav button").forEach((b) => b.addEventListener("click", () => {
@@ -33,7 +42,7 @@ async function keepAwake() {
   try { if ("wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); } catch { /* not allowed */ }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.session && !state.session.saved) keepAwake(); });
-window.addEventListener("online", () => retryPending());
+window.addEventListener("online", () => { retryPending(); flushSaves().catch(() => {}); });
 
 if ("serviceWorker" in navigator && !window.__IRONLOG_FIXTURE__) navigator.serviceWorker.register("sw.js").catch(() => {});
 
