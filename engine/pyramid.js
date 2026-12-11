@@ -5,7 +5,7 @@
 // so when you hit the pyramid the weights go up next time, and when you
 // fall short they come down to what you showed.
 import { daysBetween, defaultK } from "./model.js";
-import { ladderFor, toEffective } from "./prescribe.js";
+import { ladderFor, toEffective, aimReps } from "./prescribe.js";
 
 export const PYRAMID_REPS = Object.freeze({ 3: [8, 6, 4], 4: [8, 6, 4, 8], 5: [10, 8, 6, 4, 8] });
 const LOADABLE = new Set(["plates", "stack", "dumbbell-pair", "dumbbell-single"]);
@@ -72,4 +72,28 @@ export function pyramidSets({ ex, history, model = null, nSets = 4, date, gymPro
     : "Two to four weeks away, so the pyramid holds last time's strength.";
   const text = `Pyramid: ${sets.map((s) => `${s.load}×${s.reps}`).join(", ")}. Weight climbs as reps drop; the ${minR}-rep set goes to about 1 rep left, the rest about 2, then a lighter back-off set. ${why}`;
   return { lever: "pyramid", load: sets[topIdx].load, sets, text, reason: { lever: "pyramid", pyramid: true, gapDays: gap, last: { date: last.date, sets: last.sets.map((s) => ({ load: s.load, reps: s.reps, rir: s.rir })) }, rir: RIR } };
+}
+
+// Straight sets on a strength day (isolation, or a compound with pyramids
+// off) when last time's reps sit above the low end of today's range: move
+// to the heavier weight your last session says you can do for the aim
+// (low in the range), instead of holding a lighter weight for high reps.
+export function heavierStraightSets({ ex, history, model = null, repRange, nSets = 3, date, gymProfile = null, bodyweight = null, rir = 2 }) {
+  if (!history?.length) return null;
+  const k = model?.k ?? defaultK(ex.kClass);
+  const last = history[history.length - 1];
+  const gap = Math.max(0, daysBetween(last.date, date));
+  if (gap > 28) return null;
+  const eff = (v) => toEffective(ex, v, bodyweight ?? 0);
+  const E = Math.max(...last.sets.map((s) => e1(eff(s.load), s.reps, s.rir ?? RIR, k)));
+  const aim = aimReps(repRange, "load-first");
+  const ladder = ladderFor(ex, gymProfile).map((v) => ({ logged: v, eff: eff(v) })).filter((c) => c.eff > 0).sort((a, b) => a.eff - b.eff);
+  if (!ladder.length) return null;
+  let pick = ladder[0];
+  for (const c of ladder) if (c.eff <= E / (1 + (aim + rir) / k) + 1e-9) pick = c;
+  // Reps that weight allows at today's effort, held to the range.
+  const fit = Math.max(repRange[0], Math.min(repRange[1], Math.floor(k * (E / pick.eff - 1) - rir + 1e-6)));
+  const sets = Array.from({ length: nSets }, (_, i) => ({ index: i, load: pick.logged, reps: i === nSets - 1 ? Math.max(repRange[0], fit - 1) : fit, rir, ...(i === nSets - 1 ? { last: true } : {}) }));
+  const text = `Strength day: heavier weight, fewer reps. Last time (${last.sets.map((s) => `${s.load}×${s.reps}`).join(", ")}) says about ${pick.logged} for ${fit} with ${rir} left: ${sets.map((s) => `${s.load}×${s.reps}`).join(", ")}.`;
+  return { lever: "add-load", load: pick.logged, sets, text, reason: { lever: "add-load", from: Math.max(...last.sets.map((s) => s.load)), to: pick.logged, range: repRange, rir, strengthDay: true } };
 }

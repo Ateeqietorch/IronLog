@@ -64,7 +64,7 @@ export const DAY_MODES = Object.freeze({
     id: "strength-day", name: "Strength day", short: "Heavy, fewer reps, add weight",
     about: "Heavier sets in a lower rep range with longer rest. Once every set reaches the top of the range, the weight goes up.",
     progress: "Weight on the bar.",
-    setsFactor: 1, ranges: { compound: [5, 8], isolation: [8, 12] }, rir: null, tempoMode: "standard", context: "standard",
+    setsFactor: 1, ranges: { compound: [5, 8], isolation: [6, 10] }, rir: null, tempoMode: "standard", context: "standard",
     rest: { compound: 180, isolation: 120 }, technique: null, policy: "load-first",
   },
   "tempo-day": {

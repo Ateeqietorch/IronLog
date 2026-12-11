@@ -23,7 +23,7 @@ import { niceMuscleName as nice } from "./directives.js";
 import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf } from "./programs.js";
 import { tempoFor } from "./tempo.js";
 import { ladderFor } from "./prescribe.js";
-import { pyramidApplies, pyramidSets } from "./pyramid.js";
+import { pyramidApplies, pyramidSets, heavierStraightSets } from "./pyramid.js";
 
 export const DEFAULT_MINUTES = 75;
 export const MAX_SETS = 5; // per exercise per session
@@ -376,6 +376,15 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   if (pyramidApplies({ ex, type, block, directives: dir }) && decision2.lever !== "calibrate") {
     const p = pyramidSets({ ex, history, model, nSets: nSets ?? slot?.sets ?? 4, date, gymProfile, bodyweight });
     if (p) decision2 = p;
+  }
+  // Strength days, straight sets: if the plan holds reps above the low end
+  // of the range, go heavier for fewer reps instead.
+  if (type === "strength-day" && !block.deload && decision2.lever !== "pyramid" && !["calibrate", "back-off", "deload", "recalibrate"].includes(decision2.lever) && !decision2.reason?.test) {
+    const aim = Math.round(repRange[0] + (repRange[1] - repRange[0]) / 3);
+    if ((decision2.sets ?? []).some((x) => x.reps > aim + 1)) {
+      const h = heavierStraightSets({ ex, history, model, repRange, nSets: decision2.sets.length, date, gymProfile, bodyweight, rir: Number.isFinite(rir) ? rir : 2 });
+      if (h && h.load > decision2.load) decision2 = h;
+    }
   }
   // Program type technique on the last set (Metabolic: myo-reps; Stretch:
   // long-length partials) on machines and cables.

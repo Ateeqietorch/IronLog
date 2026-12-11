@@ -87,3 +87,24 @@ test("a session noted as tempo / eccentric is tempo context, not read as normal 
   assert.ok(sets.filter((s) => s.date === "2026-12-04").every((s) => s.tempo));
   assert.ok(!sets.find((s) => s.date === "2026-11-25").tempo);
 });
+
+// Standing checks on every strength day, from history logged before the
+// strength/tempo split (higher reps, no labels): compounds pyramid, every
+// other set sits inside the strength range, and nothing plans set 1 under it.
+test("every strength day: pyramids on compounds, straight sets inside the strength range", () => {
+  const sets = [];
+  for (const d of program.days) for (const s of d.exercises) for (const date of ["2026-11-13", "2026-11-20", "2026-11-27"]) {
+    [[100, 12], [100, 11], [100, 10]].forEach(([load, reps], k) => sets.push({ date, id: s.exerciseId, side: "both", setIndex: k, load, reps, rir: null, day: "Day" }));
+  }
+  for (const d of program.days.filter((x) => /Strength/.test(x.key))) {
+    const p = planDay({ day: d, program, date: "2026-12-04", sets, index, directives: resolveDirectives([]) });
+    for (const it of p.exercises) {
+      const xs = it.decision.sets ?? [];
+      if (!xs.length) continue;
+      if (it.decision.lever === "pyramid") { assert.ok(it.ex.kClass !== "isolation"); continue; }
+      const [lo, hi] = it.repRange;
+      for (const x of xs) assert.ok(x.reps >= lo - 1 && x.reps <= hi, `${d.key} / ${it.ex.name}: ${x.load}x${x.reps} outside ${lo}-${hi}`);
+      assert.ok(xs[0].reps <= Math.round(lo + (hi - lo) / 3) + 1, `${d.key} / ${it.ex.name}: strength day should go heavier, got ${xs.map((x) => `${x.load}x${x.reps}`)}`);
+    }
+  }
+});
