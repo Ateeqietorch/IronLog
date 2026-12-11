@@ -198,7 +198,7 @@ export function renderProgress(root) {
     <div class="rows" style="margin-top:10px">
       ${toggleRow("pl-addons", "Extra sets for lagging muscles", "A short 2–3 set exercise on a day that doesn't train them", dir.techniques["add-ons"] !== false)}
       ${toggleRow("pl-supersets", "Supersets when short on time", "Pairs isolation exercises when a workout runs over your minutes", dir.techniques.supersets !== false)}
-      ${toggleRow("pl-pyramid", "Pyramid sets on strength days", "Compounds go 8, 6, 4 with the weight climbing, then a back-off 8", dir.techniques.pyramid !== false)}
+      ${toggleRow("pl-pyramid", "Pyramid sets on strength days", "Weight climbs as reps drop (8-6-4 compounds, 10-8-6 isolation), then a back-off set", dir.techniques.pyramid !== false)}
       ${toggleRow("pl-tech", "Myo-reps and partials when stuck", "Added to the last set after a few sessions without progress", dir.techniques["myo-reps"] !== false)}
     </div>`;
 

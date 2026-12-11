@@ -8,20 +8,23 @@ import { daysBetween, defaultK } from "./model.js";
 import { ladderFor, toEffective, aimReps } from "./prescribe.js";
 
 export const PYRAMID_REPS = Object.freeze({ 3: [8, 6, 4], 4: [8, 6, 4, 8], 5: [10, 8, 6, 4, 8] });
+// Isolation lifts pyramid a step higher (a 4-rep leg curl or raise is all
+// joint, little muscle): 10, 8, 6, then a back-off 10.
+export const PYRAMID_REPS_ISO = Object.freeze({ 3: [10, 8, 6], 4: [10, 8, 6, 10], 5: [12, 10, 8, 6, 10] });
 const LOADABLE = new Set(["plates", "stack", "dumbbell-pair", "dumbbell-single"]);
 const TOP_RIR = 1, RIR = 2;
 const STEP = 0.015; // strength step after a pyramid you completed
 // Load of each set as a share of the top (lowest-rep) set's load: the
 // usual pyramid spacing (8 ≈ 86%, 6 ≈ 93% of the 4-rep weight), and the
 // back-off a little under the opening set because of fatigue.
-const SHARE = { 10: 0.8, 8: 0.86, 6: 0.93, 4: 1 };
+const SHARE = { 12: 0.74, 10: 0.8, 8: 0.86, 6: 0.93, 4: 1 };
 const BACKOFF_SHARE = 0.82;
 
-export const pyramidReps = (n) => PYRAMID_REPS[Math.max(3, Math.min(5, n ?? 4))];
+export const pyramidReps = (n, ex = null) => (ex?.kClass === "isolation" ? PYRAMID_REPS_ISO : PYRAMID_REPS)[Math.max(3, Math.min(5, n ?? 4))];
 
 // Whether an exercise pyramids today.
 export function pyramidApplies({ ex, type, block, directives = {} }) {
-  return type === "strength-day" && ex && ex.kClass !== "isolation" && LOADABLE.has(ex.loadType)
+  return type === "strength-day" && ex && LOADABLE.has(ex.loadType)
     && !block?.deload && directives.techniques?.pyramid !== false;
 }
 
@@ -47,21 +50,25 @@ export function pyramidSets({ ex, history, model = null, nSets = 4, date, gymPro
   const ladder = ladderFor(ex, gymProfile).map((v) => ({ logged: v, eff: eff(v) })).filter((c) => c.eff > 0).sort((a, b) => a.eff - b.eff);
   if (!ladder.length) return null;
   const snap = (ideal) => { let best = ladder[0]; for (const c of ladder) if (c.eff <= ideal + 1e-9) best = c; return best; };
-  const reps = pyramidReps(nSets);
+  const reps = pyramidReps(nSets, ex);
   const minR = Math.min(...reps);
   const topIdx = reps.indexOf(minR);
   let topEff = E / (1 + (minR + TOP_RIR) / k);
   // Load-first: a pyramid where every set made its reps earns the next
   // weight up on the top set, even when the plates jump more than the
   // strength step (otherwise 5 lb jumps would hold the bar forever).
-  const target = pyramidReps(last.sets.length);
+  const target = pyramidReps(last.sets.length, ex);
   const completed = wasPyramid && last.sets.length >= 3 && last.sets.every((x, i) => x.reps >= target[i]);
   if (completed && step > 0) {
     const nextUp = ladder.find((c) => c.eff > eff(topLoad) + 1e-9);
     if (nextUp && snap(topEff).eff <= eff(topLoad) + 1e-9) topEff = nextUp.eff;
   }
   const sets = reps.map((r, i) => {
-    const share = i > topIdx ? BACKOFF_SHARE : (SHARE[r] ?? 1);
+    // Share of the top set's weight: what the same strength allows at this
+    // rep count, at its effort target; the back-off a
+    // little lighter again for fatigue.
+    const fit = (1 + (minR + TOP_RIR) / k) / (1 + (r + RIR) / k);
+    const share = i === topIdx ? 1 : i > topIdx ? fit * 0.95 : fit;
     return { index: i, load: snap(topEff * share).logged, reps: r, rir: i === topIdx ? TOP_RIR : RIR, ...(i > topIdx ? { backoff: true } : {}), ...(i === reps.length - 1 ? { last: true } : {}) };
   });
   // Climbing sets never go down in weight before the top set.

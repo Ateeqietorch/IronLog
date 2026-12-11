@@ -46,10 +46,13 @@ test("hitting the pyramid moves the weights up; missing it brings them down", ()
   assert.ok(top(missed) < 175, `after missing, the top set comes down (${top(missed)})`);
 });
 
-test("isolation stays straight sets, and the Plan toggle turns pyramids off", () => {
+test("isolation pyramids too (10, 8, 6, back-off 10), and the Plan toggle turns pyramids off", () => {
   const sets = history(["2026-11-27"]);
   const p = planDay({ day: day(PUSH), program, date: "2026-12-04", sets, index, directives: resolveDirectives([]) });
-  for (const it of p.exercises.filter((x) => x.ex.kClass === "isolation")) assert.notEqual(it.decision.lever, "pyramid", it.ex.name);
+  for (const it of p.exercises.filter((x) => x.ex.kClass === "isolation" && x.decision.sets?.length)) {
+    assert.equal(it.decision.lever, "pyramid", it.ex.name);
+    assert.deepEqual(reps(it), pyramidReps(it.decision.sets.length, it.ex));
+  }
   const off = planDay({ day: day(PUSH), program, date: "2026-12-04", sets, index, directives: resolveDirectives([{ id: "d1", kind: "technique", block: ["pyramid"], at: "2026-12-01" }]) });
   assert.notEqual(bench(off).decision.lever, "pyramid");
 });
@@ -91,7 +94,7 @@ test("a session noted as tempo / eccentric is tempo context, not read as normal 
 // Standing checks on every strength day, from history logged before the
 // strength/tempo split (higher reps, no labels): compounds pyramid, every
 // other set sits inside the strength range, and nothing plans set 1 under it.
-test("every strength day: pyramids on compounds, straight sets inside the strength range", () => {
+test("every strength day: every loadable lift pyramids; anything else stays inside the strength range", () => {
   const sets = [];
   for (const d of program.days) for (const s of d.exercises) for (const date of ["2026-11-13", "2026-11-20", "2026-11-27"]) {
     [[100, 12], [100, 11], [100, 10]].forEach(([load, reps], k) => sets.push({ date, id: s.exerciseId, side: "both", setIndex: k, load, reps, rir: null, day: "Day" }));
@@ -101,7 +104,7 @@ test("every strength day: pyramids on compounds, straight sets inside the streng
     for (const it of p.exercises) {
       const xs = it.decision.sets ?? [];
       if (!xs.length) continue;
-      if (it.decision.lever === "pyramid") { assert.ok(it.ex.kClass !== "isolation"); continue; }
+      if (["plates", "stack", "dumbbell-pair", "dumbbell-single"].includes(it.ex.loadType)) { assert.equal(it.decision.lever, "pyramid", `${d.key} / ${it.ex.name}`); const l = xs.map((x) => x.load), r = xs.map((x) => x.reps), t = r.indexOf(Math.min(...r)); for (let i = 1; i <= t; i++) assert.ok(l[i] >= l[i - 1]); continue; }
       const [lo, hi] = it.repRange;
       for (const x of xs) assert.ok(x.reps >= lo - 1 && x.reps <= hi, `${d.key} / ${it.ex.name}: ${x.load}x${x.reps} outside ${lo}-${hi}`);
       assert.ok(xs[0].reps <= Math.round(lo + (hi - lo) / 3) + 1, `${d.key} / ${it.ex.name}: strength day should go heavier, got ${xs.map((x) => `${x.load}x${x.reps}`)}`);
