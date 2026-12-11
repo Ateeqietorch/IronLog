@@ -205,6 +205,10 @@ export async function boot({ fixture = null } = {}) {
     state.session = draft;
     // The coach and Plan tab read the brain's view of this day.
     try { state.plan = planFor(draft.dayKey, draft.date).plan; } catch { state.plan = null; }
+    // Exercises you haven't started get today's numbers from the current
+    // engine (an update mid-workout shows up on reopen); logged sets and
+    // anything the coach set stay as they are.
+    try { refreshToday(); } catch { /* keep the saved plan */ }
   } else {
     const pick = suggestNext(today());
     startDay(pick.day.key, { persist: false, selection: pick.reason });
