@@ -23,6 +23,12 @@ const loggedPerSide = (ex) => /per side/i.test(ex.note ?? "");
 export function ladderFor(exercise, gymProfile = null) {
   const L = gymProfile?.ladders ?? {};
   if (Array.isArray(L[exercise.id])) return [...L[exercise.id]].sort((a, b) => a - b);
+  // A pin stack that tops out, with an add-on dial (e.g. 250 + 5 or + 10):
+  // the stack's steps up to its max, then the max plus each add-on.
+  if (exercise.loadType === "stack" && exercise.stackMax) {
+    const base = (L.stack ?? [...range(2.5, 50, 2.5), ...range(55, 400, 5)]).filter((v) => v <= exercise.stackMax);
+    return [...new Set([...base, exercise.stackMax, ...(exercise.addOns ?? []).map((a) => exercise.stackMax + a)])].sort((a, b) => a - b);
+  }
   switch (exercise.loadType) {
     case "dumbbell-pair":
     case "dumbbell-single":

@@ -21,6 +21,7 @@ const ex = (id, name, pattern, equipment, loadType, contributions, o = {}) => ({
   confidence: 1,
   ...(o.bwFraction ? { bwFraction: o.bwFraction } : {}),
   ...(o.note ? { note: o.note } : {}),
+  ...(o.stackMax ? { stackMax: o.stackMax, addOns: o.addOns ?? [] } : {}),
 });
 
 const STAB = {
@@ -169,7 +170,7 @@ export const CURATED = [
   ex("single-leg-press", "Single-leg leg press", "leg-press", "machine-plate", "plates",
     { quads: 1, glutes: 0.5, adductors: 0.5 }, { k: LP, reps: [8, 12], lb: 0.6, unilateral: true, aliases: ["Single leg leg press", "Single leg press", "Unilateral leg press"] }),
   ex("leg-extension", "Leg extension", "knee-extension", "machine-stack", "stack",
-    { quads: 1 }, { reps: [10, 15], lb: 0.4, aliases: ["Leg extension machine", "Seated leg extension", "Quad extension"] }),
+    { quads: 1 }, { reps: [10, 15], lb: 0.4, aliases: ["Leg extension machine", "Seated leg extension", "Quad extension"], stackMax: 250, addOns: [5, 10] }),
   ex("single-leg-extension", "Single-leg extension", "knee-extension", "machine-stack", "stack",
     { quads: 1 }, { reps: [12, 15], lb: 0.4, unilateral: true, aliases: ["Single leg extension"] }),
   ex("bulgarian-split-squat", "Bulgarian split squat", "squat-free", "dumbbell", "dumbbell-pair",

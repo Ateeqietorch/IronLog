@@ -69,15 +69,24 @@ export function pyramidSets({ ex, history, model = null, nSets = 4, date, gymPro
     // little lighter again for fatigue.
     const fit = (1 + (minR + TOP_RIR) / k) / (1 + (r + RIR) / k);
     const share = i === topIdx ? 1 : i > topIdx ? fit * 0.95 : fit;
-    return { index: i, load: snap(topEff * share).logged, reps: r, rir: i === topIdx ? TOP_RIR : RIR, ...(i > topIdx ? { backoff: true } : {}), ...(i === reps.length - 1 ? { last: true } : {}) };
+    const pick = snap(topEff * share);
+    const rr = i === topIdx ? TOP_RIR : RIR;
+    // The heaviest setting is lighter than this set calls for (the machine
+    // tops out): keep the weight and add the reps that weight allows.
+    const maxed = pick === ladder[ladder.length - 1] && pick.eff < topEff * share * 0.97;
+    const repsHere = maxed ? Math.min(r + 8, Math.max(r, Math.floor(k * (E / pick.eff - 1) - rr))) : r;
+    return { index: i, load: pick.logged, reps: repsHere, rir: rr, ...(maxed ? { maxedOut: true } : {}), ...(i > topIdx ? { backoff: true } : {}), ...(i === reps.length - 1 ? { last: true } : {}) };
   });
+  // Same weight back to back (a maxed-out machine): never more reps on a later set.
+  for (let i = 1; i < sets.length; i++) if (sets[i].load === sets[i - 1].load && sets[i].reps > sets[i - 1].reps) sets[i] = { ...sets[i], reps: sets[i - 1].reps };
   // Climbing sets never go down in weight before the top set.
   for (let i = 1; i <= topIdx; i++) if (sets[i].load < sets[i - 1].load) sets[i] = { ...sets[i], load: sets[i - 1].load };
   const why = completed && step > 0 ? "You made every set of the last pyramid, so the weights go up."
     : step > 0 ? "The weights follow what your heaviest set showed last time."
     : step < 0 ? "A month or more away, so the pyramid starts about 5% lighter."
     : "Two to four weeks away, so the pyramid holds last time's strength.";
-  const text = `Pyramid: ${sets.map((s) => `${s.load}×${s.reps}`).join(", ")}. Weight climbs as reps drop; the ${minR}-rep set goes to about 1 rep left, the rest about 2, then a lighter back-off set. ${why}`;
+  const maxNote = sets.some((x) => x.maxedOut) ? ` ${ladder[ladder.length - 1].logged} is the most this machine takes, so those sets add reps instead of weight.` : "";
+  const text = `Pyramid: ${sets.map((s) => `${s.load}×${s.reps}`).join(", ")}.${maxNote} Weight climbs as reps drop; the ${minR}-rep set goes to about 1 rep left, the rest about 2, then a lighter back-off set. ${why}`;
   return { lever: "pyramid", load: sets[topIdx].load, sets, text, reason: { lever: "pyramid", pyramid: true, gapDays: gap, last: { date: last.date, sets: last.sets.map((s) => ({ load: s.load, reps: s.reps, rir: s.rir })) }, rir: RIR } };
 }
 

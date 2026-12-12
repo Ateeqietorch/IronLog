@@ -6,6 +6,7 @@ import { planDay } from "../engine/brain.js";
 import { resolveDirectives } from "../engine/directives.js";
 import { pyramidReps } from "../engine/pyramid.js";
 import { adjustPyramid } from "../ui/session.js";
+import { ladderFor as ladderOf } from "../engine/prescribe.js";
 import { loadProgram } from "../data/program.js";
 import { PROGRAM_SEED } from "../data/seed-program.js";
 
@@ -110,4 +111,14 @@ test("every strength day: every loadable lift pyramids; anything else stays insi
       assert.ok(xs[0].reps <= Math.round(lo + (hi - lo) / 3) + 1, `${d.key} / ${it.ex.name}: strength day should go heavier, got ${xs.map((x) => `${x.load}x${x.reps}`)}`);
     }
   }
+});
+
+test("leg extension: pin stack to 250, then the dial adds 5 or 10; never planned above 260", () => {
+  const ex = index.byId.get("leg-extension");
+  const lad = ladderOf(ex);
+  assert.equal(Math.max(...lad), 260);
+  assert.ok(lad.includes(250) && lad.includes(255) && !lad.includes(265));
+  const sets = [[250, 12], [250, 11]].map(([load, r], k) => ({ date: "2026-12-04", id: ex.id, side: "both", setIndex: k, load, reps: r, rir: null, day: "Legs" }));
+  const it = planDay({ day: day("Legs A — Strength"), program, date: "2026-12-11", sets, index, directives: resolveDirectives([]) }).exercises.find((e) => e.ex.id === ex.id);
+  assert.ok(it.decision.sets.every((x) => x.load <= 260));
 });
