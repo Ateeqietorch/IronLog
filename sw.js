@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironlog-shell-v42";
+const CACHE_NAME = "ironlog-shell-v43";
 const SHELL_FILES = [
   "./",
   "./index.html",

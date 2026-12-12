@@ -111,9 +111,13 @@ export function typeOn(timeline, date) {
 export const contextOn = (timeline, date) => typeOf(typeOn(timeline, date)).context;
 
 // The rep range for a type, or null to keep the exercise's own.
+// Rehab / joint-care patterns keep their own (higher) rep range on every
+// day and block type: the left inner thigh is still healing.
+export const REHAB_PATTERNS = Object.freeze(["hip-adduction", "hip-abduction"]);
 export function typeRange(typeId, ex) {
   const r = typeOf(typeId).ranges;
   if (!r) return null;
+  if (REHAB_PATTERNS.includes(ex?.pattern)) return null;
   return ex?.kClass === "isolation" ? r.isolation : r.compound;
 }
 

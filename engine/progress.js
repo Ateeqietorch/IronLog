@@ -52,7 +52,10 @@ export function effectiveRange(slotRange, ex, dir = null) {
   let [lo, hi] = typeRange(dir?.programType, ex) ?? slotRange ?? ex?.defaultRepRange ?? [8, 12];
   const kind = ex?.kClass === "isolation" ? "isolation" : "compound";
   const rr = dir?.repRanges ?? {};
-  const pick = rr[ex?.id] ?? rr[ex?.pattern] ?? rr[kind] ?? rr.all;
+  // Rehab patterns (adductor, abductor) only take a range set for them by
+  // name or pattern, never a general "isolation" / "all" one.
+  const rehab = ["hip-adduction", "hip-abduction"].includes(ex?.pattern);
+  const pick = rr[ex?.id] ?? rr[ex?.pattern] ?? (rehab ? null : rr[kind] ?? rr.all);
   if (pick) [lo, hi] = pick;
   const floor = dir?.minReps?.[ex?.id] ?? dir?.minReps?.[kind] ?? dir?.minReps?.all;
   if (floor && lo < floor) { const span = Math.max(2, hi - lo); lo = floor; hi = Math.max(hi, lo + span); }

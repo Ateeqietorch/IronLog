@@ -43,3 +43,26 @@ export const PROGRAM_SEED = Object.freeze({
     "Push B — Tempo": "Push B — Tempo", "Pull B — Tempo": "Pull B — Tempo", "Legs B — Tempo": "Legs B — Tempo",
   },
 });
+
+// One-time changes to the program in use (applied once, recorded in the
+// program itself so every device and the sheet agree and a later edit of
+// yours is never overwritten). Each replaces whole days.
+//
+// legs-machines-1 (Dec 11 2026): legs are machine-only while the left inner
+// thigh heals and heavy compounds feel bad: extension, curl, glute bridge
+// machine, calves, and the adductor last as light, pain-free rehab work.
+export const PROGRAM_PATCHES = Object.freeze([
+  {
+    id: "legs-machines-1",
+    days: {
+      "Legs A — Strength": [
+        s("Leg Extension", 3, 6, 10), s("Lying Leg Curl", 3, 6, 10), s("Glute bridge machine", 3, 6, 10),
+        s("Standing Calf Raise", 3, 6, 10), s("Hip adduction machine", 2, 12, 20),
+      ],
+      "Legs B — Tempo": [
+        s("Leg Extension", 3, 10, 15), s("Seated leg curl", 3, 10, 15), s("Glute bridge machine", 3, 10, 15),
+        s("Standing Calf Raise", 3, 10, 15), s("Hip adduction machine", 2, 12, 20),
+      ],
+    },
+  },
+]);
