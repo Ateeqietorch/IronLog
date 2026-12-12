@@ -12,7 +12,7 @@ export const PYRAMID_REPS = Object.freeze({ 3: [8, 6, 4], 4: [8, 6, 4, 8], 5: [1
 // joint, little muscle): 10, 8, 6, then a back-off 10.
 export const PYRAMID_REPS_ISO = Object.freeze({ 3: [10, 8, 6], 4: [10, 8, 6, 10], 5: [12, 10, 8, 6, 10] });
 const LOADABLE = new Set(["plates", "stack", "dumbbell-pair", "dumbbell-single"]);
-const RIR = 2;
+const TOP_RIR = 1, RIR = 2;
 const STEP = 0.015; // strength step after a pyramid you completed
 // Load of each set as a share of the top (lowest-rep) set's load: the
 // usual pyramid spacing (8 ≈ 86%, 6 ≈ 93% of the 4-rep weight), and the
@@ -23,13 +23,8 @@ const BACKOFF_SHARE = 0.82;
 export const pyramidReps = (n, ex = null) => (ex?.kClass === "isolation" ? PYRAMID_REPS_ISO : PYRAMID_REPS)[Math.max(3, Math.min(5, n ?? 4))];
 
 // Whether an exercise pyramids today.
-// Legs: the top set stops at about 2 left, not 1 (heavy leg sets bring on
-// panic; growth is nearly the same).
-const LEG_PATTERNS = new Set(["squat-free", "squat-machine", "leg-press", "hip-hinge", "knee-flexion", "knee-extension", "hip-extension", "calf-raise"]);
-export const topRirFor = (ex) => (LEG_PATTERNS.has(ex?.pattern) ? 2 : 1);
-
 export function pyramidApplies({ ex, type, block, directives = {} }) {
-  return type === "strength-day" && ex && LOADABLE.has(ex.loadType) && !["hip-adduction", "hip-abduction"].includes(ex.pattern)
+  return type === "strength-day" && ex && LOADABLE.has(ex.loadType)
     && !block?.deload && directives.techniques?.pyramid !== false;
 }
 
@@ -40,7 +35,6 @@ const e1 = (eff, reps, rir, k) => eff * (1 + (reps + rir) / k);
 export function pyramidSets({ ex, history, model = null, nSets = 4, date, gymProfile = null, bodyweight = null }) {
   if (!history?.length) return null;
   const k = model?.k ?? defaultK(ex.kClass);
-  const TOP_RIR = topRirFor(ex);
   const last = history[history.length - 1];
   const eff = (v) => toEffective(ex, v, bodyweight ?? 0);
   const topLoad = Math.max(...last.sets.map((s) => s.load));
@@ -92,7 +86,7 @@ export function pyramidSets({ ex, history, model = null, nSets = 4, date, gymPro
     : step < 0 ? "A month or more away, so the pyramid starts about 5% lighter."
     : "Two to four weeks away, so the pyramid holds last time's strength.";
   const maxNote = sets.some((x) => x.maxedOut) ? ` ${ladder[ladder.length - 1].logged} is the most this machine takes, so those sets add reps instead of weight.` : "";
-  const text = `Pyramid: ${sets.map((s) => `${s.load}×${s.reps}`).join(", ")}.${maxNote} Weight climbs as reps drop; the ${minR}-rep set goes to about ${TOP_RIR} rep${TOP_RIR === 1 ? "" : "s"} left, the rest about 2, then a lighter back-off set. ${why}`;
+  const text = `Pyramid: ${sets.map((s) => `${s.load}×${s.reps}`).join(", ")}.${maxNote} Weight climbs as reps drop; the ${minR}-rep set goes to about 1 rep left, the rest about 2, then a lighter back-off set. ${why}`;
   return { lever: "pyramid", load: sets[topIdx].load, sets, text, reason: { lever: "pyramid", pyramid: true, gapDays: gap, last: { date: last.date, sets: last.sets.map((s) => ({ load: s.load, reps: s.reps, rir: s.rir })) }, rir: RIR } };
 }
 

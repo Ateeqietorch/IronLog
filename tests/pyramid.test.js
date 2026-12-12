@@ -122,20 +122,3 @@ test("leg extension: pin stack to 250, then the dial adds 5 or 10; never planned
   const it = planDay({ day: day("Legs A — Strength"), program, date: "2026-12-11", sets, index, directives: resolveDirectives([]) }).exercises.find((e) => e.ex.id === ex.id);
   assert.ok(it.decision.sets.every((x) => x.load <= 260));
 });
-
-test("new leg days: legs top sets stop at 2 left; the adductor stays light rehab (12-20, no pyramid) even with a general isolation range", async () => {
-  const { PROGRAM_PATCHES } = await import("../data/seed-program.js");
-  const prog = loadProgram(index, { exercises: { ...PROGRAM_SEED.exercises, ...PROGRAM_PATCHES[0].days }, dayLabels: PROGRAM_SEED.dayLabels });
-  const legs = prog.days.find((d) => d.key === "Legs A — Strength");
-  for (const e of legs.exercises) assert.ok(e.exerciseId, `${e.name} is in the catalog`);
-  const sets = [];
-  for (const e of legs.exercises) [[100, 12], [100, 11], [100, 10]].forEach(([load, r], k) => sets.push({ date: "2026-12-11", id: e.exerciseId, side: "both", setIndex: k, load, reps: r, rir: null, day: "Legs A — Strength" }));
-  const dir = resolveDirectives([{ id: "a", kind: "rep_range", range: [8, 12], scope: "isolation", at: "2026-11-25" }]);
-  const p = planDay({ day: legs, program: prog, date: "2026-12-19", sets, index, directives: dir });
-  const add = p.exercises.find((it) => it.ex.pattern === "hip-adduction");
-  assert.deepEqual(add.repRange, [12, 20]);
-  assert.notEqual(add.decision.lever, "pyramid");
-  const curl = p.exercises.find((it) => it.ex.id === "lying-leg-curl");
-  assert.equal(curl.decision.lever, "pyramid");
-  assert.ok(curl.decision.sets.every((x) => x.rir >= 2), "no leg set planned closer than 2 left");
-});

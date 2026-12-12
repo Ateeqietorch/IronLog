@@ -201,8 +201,6 @@ export const CURATED = [
     { glutes: 1, hamstrings: 0.5 }, { k: LF, reps: [8, 12], lb: 0.2, aliases: ["Hip thrust", "Machine hip thrust"] }),
   ex("glute-bridge", "Barbell glute bridge", "hip-extension", "barbell", "plates",
     { glutes: 1, hamstrings: 0.5 }, { k: LF, reps: [8, 12], lb: 0.2, aliases: ["Glute bridge", "Loaded glute bridge"] }),
-  ex("glute-bridge-machine", "Glute bridge machine", "hip-extension", "machine-plate", "plates",
-    { glutes: 1, hamstrings: 0.5 }, { reps: [10, 15], lb: 0.5, aliases: ["Machine glute bridge", "Plate-loaded glute bridge"] }),
   ex("single-leg-hip-thrust", "Single-leg hip thrust", "hip-extension", "bodyweight", "bodyweight-plus",
     { glutes: 1, hamstrings: 0.5 }, { k: LF, reps: [10, 15], lb: 0.2, unilateral: true, bwFraction: 0.5, aliases: ["Single leg hip thrust"] }),
   ex("cable-kickback", "Cable glute kickback", "hip-extension", "cable", "stack",

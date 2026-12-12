@@ -11,7 +11,7 @@ import { tables } from "../data/sheets.js";
 import { readLog, readBodyweightHistory, writeBodyweight, deleteBodyweight, writeSession, dedupeLog, rowToObject, objectToRow } from "../data/log.js";
 import { checkIn, checkInDue, cleanWeights, summary as nutritionSummary } from "../engine/nutrition.js";
 import { sumItems } from "../engine/foods.js";
-import { PROGRAM_SEED, PROGRAM_PATCHES } from "../data/seed-program.js";
+import { PROGRAM_SEED } from "../data/seed-program.js";
 import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage, editProgram, storageFrom } from "../data/program.js";
 import { newTrial, applyTrials, recordSession, resolveTrial } from "../data/trials.js";
 import { buildSession, toRows, applyChanges, planOne } from "./session.js";
@@ -168,7 +168,7 @@ export async function boot({ fixture = null } = {}) {
   }
   state.index = indexCatalog(mergeCatalogs(own, CURATED));
   if (!fixture) seedProgram();
-  if (!fixture) syncProgram().then(() => { if (applyProgramPatches()) { refreshToday(); emit(); } });
+  if (!fixture) syncProgram();
 
   state.nutrition = { ...state.nutrition, ...ls.get(K.nutrition, {}) };
   if (fixture) {
@@ -923,20 +923,6 @@ export function seedProgram(seed = PROGRAM_SEED) {
   }
   ls.set(SEED_KEY, seed.id);
   return !already;
-}
-// Apply any program patches this program hasn't had. Applied ids live in
-// the program (dayLabels.__patches) so the sheet copy carries them.
-export function applyProgramPatches(patches = PROGRAM_PATCHES) {
-  const cur = readProgramStorage();
-  if (!cur.exercises || !Object.keys(cur.exercises).length) return false;
-  const done = new Set(String(cur.dayLabels?.__patches ?? "").split(",").filter(Boolean));
-  const todo = patches.filter((p) => !done.has(p.id));
-  if (!todo.length) return false;
-  ls.set(BACKUP_KEY, { exercises: cur.exercises, dayLabels: cur.dayLabels ?? {}, savedAt: new Date().toISOString() });
-  const exercises = structuredClone(cur.exercises);
-  for (const p of todo) { for (const [day, slots] of Object.entries(p.days)) exercises[day] = structuredClone(slots); done.add(p.id); }
-  persistProgram({ exercises, dayLabels: { ...(cur.dayLabels ?? {}), __patches: [...done].join(",") } });
-  return true;
 }
 export const hasProgramBackup = () => !!ls.get(BACKUP_KEY, null)?.exercises;
 export function restorePreviousProgram() {

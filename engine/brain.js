@@ -20,7 +20,7 @@ import {
 import { exerciseHistory, decide, effectiveRange, leverLabel } from "./progress.js";
 import { blockFor, rirFor, isFinalWeek, deloadSignal, deloadDates } from "./block.js";
 import { niceMuscleName as nice } from "./directives.js";
-import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf, REHAB_PATTERNS } from "./programs.js";
+import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf } from "./programs.js";
 import { tempoFor } from "./tempo.js";
 import { ladderFor } from "./prescribe.js";
 import { pyramidApplies, pyramidSets, heavierStraightSets } from "./pyramid.js";
@@ -334,8 +334,7 @@ export const BLOCK_TESTS_PER_SESSION = 2;
 
 export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, directives = {}, gymProfile = null, bodyweight = null, extraRir = 0, muscleGapDays = null, allowBlockTest = true }) {
   const dir = directives;
-  // Adductor work is rehab for the left inner thigh: a rep further from failure.
-  const rir = rirFor(block, ex, (dir.effortOffset ?? 0) + extraRir + (ex.pattern === "hip-adduction" ? 1 : 0));
+  const rir = rirFor(block, ex, (dir.effortOffset ?? 0) + extraRir);
   const type = block?.dayMode ?? block?.type ?? dir.programType ?? "volume";
   const repRange = effectiveRange(slot?.repRange, ex, { ...dir, programType: type });
   const before = sets.filter((s) => s.date < date);
@@ -380,7 +379,7 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   }
   // Strength days, straight sets: if the plan holds reps above the low end
   // of the range, go heavier for fewer reps instead.
-  if (type === "strength-day" && !block.deload && decision2.lever !== "pyramid" && !REHAB_PATTERNS.includes(ex.pattern) && !["calibrate", "back-off", "deload", "recalibrate"].includes(decision2.lever) && !decision2.reason?.test) {
+  if (type === "strength-day" && !block.deload && decision2.lever !== "pyramid" && !["calibrate", "back-off", "deload", "recalibrate"].includes(decision2.lever) && !decision2.reason?.test) {
     const aim = Math.round(repRange[0] + (repRange[1] - repRange[0]) / 3);
     if ((decision2.sets ?? []).some((x) => x.reps > aim + 1)) {
       const h = heavierStraightSets({ ex, history, model, repRange, nSets: decision2.sets.length, date, gymProfile, bodyweight, rir: Number.isFinite(rir) ? rir : 2 });
