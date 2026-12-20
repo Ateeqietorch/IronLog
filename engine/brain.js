@@ -24,6 +24,7 @@ import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf } fr
 import { tempoFor } from "./tempo.js";
 import { ladderFor } from "./prescribe.js";
 import { pyramidApplies, pyramidSets, heavierStraightSets } from "./pyramid.js";
+import { holdLastTime } from "./floor.js";
 
 export const DEFAULT_MINUTES = 75;
 export const MAX_SETS = 5; // per exercise per session
@@ -386,6 +387,10 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
       if (h && h.load > decision2.load) decision2 = h;
     }
   }
+  // Last time is the floor: never less than you did last time at the same
+  // point in the exercise unless there's a reason (deload, new block, sore,
+  // long gap, test set), and the plan beats last time somewhere.
+  decision2 = holdLastTime({ ex, decision: decision2, history, date, block, extraRir, converted, gymProfile, bodyweight });
   // Program type technique on the last set (Metabolic: myo-reps; Stretch:
   // long-length partials) on machines and cables.
   const tech = !block.deload && !decision2.reason?.technique && !decision2.reason?.test && decision2.lever !== "calibrate"

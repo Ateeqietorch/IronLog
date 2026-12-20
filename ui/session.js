@@ -259,13 +259,20 @@ export function adjustPyramid(plan, rec, planned, ex, { bodyweight = 0, gymProfi
   const shown = toEffective(ex, Number(rec.load), bodyweight) * (1 + (repsMin(rec.reps) + rir) / k);
   const wanted = toEffective(ex, Number(planned.load), bodyweight) * (1 + (planned.reps + planned.rir) / k);
   let ratio = shown / wanted;
-  if (ratio >= 1 && d <= 1) return plan;
+  // Beat it with more weight (same reps) or by 2+ reps: the rest go up.
+  // Within a rep at the planned weight: nothing changes.
+  if (ratio >= 1 && d <= 1 && Number(rec.load) <= Number(planned.load)) return plan;
   ratio = Math.max(0.8, Math.min(1.1, ratio));
   const lad = ladderFor(ex, gymProfile).map((v) => ({ logged: v, eff: toEffective(ex, v, bodyweight) })).filter((c) => c.eff > 0).sort((a, b) => a.eff - b.eff);
   const snap = (ideal) => { let best = lad[0]; for (const c of lad) if (c.eff <= ideal + 1e-9) best = c; return best?.logged; };
+  const heavier = Number(rec.load) > Number(planned.load) && repsMin(rec.reps) >= planned.reps;
   const sets = plan.sets.map((s) => {
     if (s.index <= rec.index) return s;
-    const load = snap(toEffective(ex, Number(s.load), bodyweight) * ratio) ?? s.load;
+    let load = snap(toEffective(ex, Number(s.load), bodyweight) * ratio) ?? s.load;
+    // Beating never lowers a later set; a heavier set than planned lifts
+    // every climbing set after it to at least that weight.
+    if (ratio >= 1 && Number(load) < Number(s.load)) load = s.load;
+    if (heavier && !s.backoff && Number(load) < Number(rec.load) && s.reps <= planned.reps) load = rec.load;
     return load === s.load ? s : { ...s, load, adjusted: true };
   });
   const next = sets.find((s) => s.index > rec.index);
