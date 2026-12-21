@@ -1006,6 +1006,9 @@ export async function syncProgram() {
       refreshToday();
       emit();
     } else if (hasLocal && (!remote || String(localAt ?? "") > String(remote.updatedAt ?? ""))) {
+      // An untouched starter program on a new browser is never backed up: it
+      // would look newer than the real one on your phone and replace it.
+      if (!localAt && JSON.stringify(local.exercises) === JSON.stringify(PROGRAM_SEED.exercises)) { state.programSync = "ok"; return; }
       const at = localAt ?? new Date().toISOString();
       ls.set(PROGRAM_AT, at);
       if (!(await pushProgram({ exercises: local.exercises, dayLabels: local.dayLabels ?? {}, updatedAt: at }))) return;
