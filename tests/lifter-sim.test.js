@@ -39,7 +39,9 @@ for (const [id, start, gainPerWeek, trueK] of CASES) {
     for (let i = 1; i < weeks.length; i++) {
       assert.ok(!(weeks[i].lever === "add-load" && weeks[i - 1].lever === "add-load"), `weight jumped in weeks ${weeks[i - 1].week} and ${weeks[i].week}\n${log}`);
     }
-    const first = weeks[0].plan[0].load, lastLoad = weeks[weeks.length - 1].plan[0].load;
+    // Deload weeks are lighter on purpose, so compare the build weeks.
+    const build = weeks.filter((w) => !w.deload);
+    const first = build[0].plan[0].load, lastLoad = build[build.length - 1].plan[0].load;
     assert.ok(lastLoad > first, `no weight progress in 18 weeks (${first} → ${lastLoad})\n${log}`);
   });
 }

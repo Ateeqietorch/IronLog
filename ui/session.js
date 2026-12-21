@@ -2,10 +2,11 @@
 // Every number comes from engine/prescribe.js; this file only keeps track of
 // which set you're on and turns the finished session into sheet rows.
 import { newModel, updateModel, loadFor, defaultK, e1rm } from "../engine/model.js";
-import { prescribe, recalcRemaining, ladderFor, aimReps, toEffective } from "../engine/prescribe.js";
+import { prescribe, ladderFor, aimReps, toEffective } from "../engine/prescribe.js";
 import { targetRir, deloadSets } from "../engine/meso.js";
 import { planExercise as brainPlanExercise } from "../engine/brain.js";
 import { ENGINE_VERSION } from "../engine/index.js";
+import { adjustStraight, planFromTest, adjustPyramidSets } from "../engine/adjust.js";
 
 export const modelFor = (models, id, side = "both") => models[`${id}|${side}`];
 
@@ -222,68 +223,13 @@ export function planGap(rec, planned) {
   return d;
 }
 
-// Adjust the sets you haven't done from how this one went against today's
-// plan. Within a rep either way: nothing changes. Two or three reps over:
-// one more rep on the remaining sets at this weight. Two or three under: one
-// fewer (or a lighter back-off if that drops below the range).
-export function adjustFromPlan(plan, rec, planned, repRange, ex) {
-  const d = planGap(rec, planned);
-  if (Math.abs(d) <= 1) return plan;
-  const [lo, hi] = repRange ?? [1, 99];
-  const step = d > 0 ? 1 : -1;
-  const sets = plan.sets.map((s) => {
-    if (s.index <= rec.index || Number(s.load) !== Number(planned.load)) return s;
-    const reps = Math.max(1, Math.min(hi + 3, s.reps + step));
-    return reps === s.reps ? s : { ...s, reps, adjusted: true };
-  });
-  // Falling under the range: the weight needs to change, which is the
-  // strength model's job (it picks a lighter load that fits).
-  if (sets.some((s) => s.adjusted && s.reps < lo - 1)) return null;
-  const unit = ex?.loadType === "dumbbell-pair" ? " lb each hand" : " lb";
-  const next = sets.find((s) => s.index > rec.index);
-  const text = d > 0
-    ? `${rec.load}×${repsMin(rec.reps)} beat today's plan (${planned.load}×${planned.reps}) by ${d}, so one more rep on the rest.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`
-    : `${rec.load}×${repsMin(rec.reps)} came in ${-d} under today's plan (${planned.load}×${planned.reps}), so one fewer on the rest.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`;
-  return { ...plan, sets, text };
-}
-
-// Pyramid sets climb in weight, so the usual "same load, ±1 rep" and
-// strength-model re-plans would flatten them. Instead the rest of the
-// pyramid keeps its reps and moves its weights by how far this set beat or
-// missed its target (2+ reps off). Matching or beating never lowers them.
-export function adjustPyramid(plan, rec, planned, ex, { bodyweight = 0, gymProfile = null } = {}) {
-  const d = planGap(rec, planned);
-  if (Math.abs(d) <= 1 && Number(rec.load) === Number(planned.load)) return plan;
-  const k = defaultK(ex.kClass);
-  const rir = Number.isFinite(Number(rec.rir)) && rec.rir !== "" && rec.rir != null ? Number(rec.rir) : planned.rir;
-  const shown = toEffective(ex, Number(rec.load), bodyweight) * (1 + (repsMin(rec.reps) + rir) / k);
-  const wanted = toEffective(ex, Number(planned.load), bodyweight) * (1 + (planned.reps + planned.rir) / k);
-  let ratio = shown / wanted;
-  // Beat it with more weight (same reps) or by 2+ reps: the rest go up.
-  // Within a rep at the planned weight: nothing changes.
-  if (ratio >= 1 && d <= 1 && Number(rec.load) <= Number(planned.load)) return plan;
-  ratio = Math.max(0.8, Math.min(1.1, ratio));
-  const lad = ladderFor(ex, gymProfile).map((v) => ({ logged: v, eff: toEffective(ex, v, bodyweight) })).filter((c) => c.eff > 0).sort((a, b) => a.eff - b.eff);
-  const snap = (ideal) => { let best = lad[0]; for (const c of lad) if (c.eff <= ideal + 1e-9) best = c; return best?.logged; };
-  const heavier = Number(rec.load) > Number(planned.load) && repsMin(rec.reps) >= planned.reps;
-  const sets = plan.sets.map((s) => {
-    if (s.index <= rec.index) return s;
-    let load = snap(toEffective(ex, Number(s.load), bodyweight) * ratio) ?? s.load;
-    // Beating never lowers a later set; a heavier set than planned lifts
-    // every climbing set after it to at least that weight.
-    if (ratio >= 1 && Number(load) < Number(s.load)) load = s.load;
-    if (heavier && !s.backoff && Number(load) < Number(rec.load) && s.reps <= planned.reps) load = rec.load;
-    return load === s.load ? s : { ...s, load, adjusted: true };
-  });
-  const next = sets.find((s) => s.index > rec.index);
-  const unit = ex?.loadType === "dumbbell-pair" ? " lb each hand" : " lb";
-  const text = ratio > 1
-    ? `${rec.load}×${repsMin(rec.reps)} beat the plan, so the rest of the pyramid goes up.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`
-    : `${rec.load}×${repsMin(rec.reps)} came in under the plan, so the rest of the pyramid comes down a little.${next ? ` Next: ${next.load}${unit} for ${next.reps}.` : ""}`;
-  return { ...plan, sets, text };
-}
+// Kept as thin names over engine/adjust.js, which holds the rules.
+export const adjustFromPlan = (plan, rec, planned, repRange, ex, opts = {}) => adjustStraight(plan, rec, planned, repRange, ex, opts);
+export const adjustPyramid = (plan, rec, planned, ex, opts = {}) => adjustPyramidSets(plan, rec, planned, ex, opts);
 
 // Log a set and recompute the sets that haven't started.
+// now: when you tapped it. The gap since the set before is your real rest
+// (it includes doing the set); entry.restPlanned is what the timer asked for.
 export function logSet(session, exIdx, entry, now = null) {
   const s = structuredClone(session);
   const e = s.exercises[exIdx];
@@ -294,32 +240,35 @@ export function logSet(session, exIdx, entry, now = null) {
     index: si, load: Number(entry.load), reps: entry.reps, rir: entry.rir,
     plannedLoad: planned?.load ?? null, plannedReps: planned?.reps ?? null, plannedRir: planned?.rir ?? null,
   };
+  const old = e.logged.find((l) => l.index === si);
+  if (old) Object.assign(rec, { at: old.at ?? null, rest: old.rest ?? null, restPlanned: old.restPlanned ?? null });
+  else if (now) {
+    const prevAt = Math.max(0, ...s.exercises.flatMap((x) => x.logged.map((l) => l.at ?? 0)));
+    rec.at = now;
+    rec.rest = prevAt ? Math.round((now - prevAt) / 1000) : null;
+    rec.restPlanned = s.restPlanned ?? null;
+  }
   e.logged = [...e.logged.filter((l) => l.index !== si), rec].sort((a, b) => a.index - b.index);
 
   if (e.ex && e.logged.length < e.sets) {
-    const loggedSets = e.logged.map((l) => ({ index: l.index, load: l.load, reps: repsMin(l.reps), rir: l.rir }));
-    const common = { exercise: e.ex, loggedSets, date: s.date, repRange: e.slot.repRange, bodyweight: s.bodyweight, gymProfile: s.gymProfile };
     const asPlanned = planned && Number(rec.load) === Number(planned.load) && repsMin(rec.reps) === planned.reps && (rec.rir == null || rec.rir === planned.rir);
-    if (e.plan?.reason?.pyramid && planned && e.mode !== "manual") {
-      if (!asPlanned) e.plan = adjustPyramid(e.plan, rec, planned, e.ex, { bodyweight: s.bodyweight ?? 0, gymProfile: s.gymProfile });
-    } else if (asPlanned && e.plan && e.mode !== "manual") {
-      // The set went exactly as prescribed, so the prediction was right and
-      // the sets you were already shown stand. Re-running the model here only
-      // moves numbers on rounding (9 → 8 reps) or swaps the load late in the
-      // exercise, which reads as the app changing its mind for no reason.
-    } else if (e.plan && e.mode === "coached" && planned && !planned.test && Number(rec.load) === Number(planned.load) && Math.abs(planGap(rec, planned)) <= 3) {
-      // Same weight as planned and within 3 reps of it: judge the set against
-      // today's plan, not the long-term strength model.
-      e.plan = adjustFromPlan(e.plan, rec, planned, e.slot.repRange, e.ex)
-        ?? recalcRemaining({ ...common, plan: e.plan, model: e.model, models: e.models, gainCap: 0.5 });
-    } else if (e.plan && (e.mode === "coached" || e.mode === "calibrating")) {
-      // Calibration sets snap the estimate to what you just did (spec §6.3).
+    const opts = { bodyweight: s.bodyweight ?? 0, gymProfile: s.gymProfile };
+    const firstCalibration = planned?.test || (e.mode === "calibrating" && e.logged.length === 1);
+    if (!e.plan || !planned || e.mode === "manual") { /* handled below */ }
+    else if (e.plan.reason?.pyramid) {
+      if (!asPlanned) e.plan = adjustPyramidSets(e.plan, rec, planned, e.ex, opts);
+    } else if (firstCalibration) {
+      // A test or calibration set: the rest of today comes from it. Matching
+      // or beating it never lowers what you were already shown.
       const before = e.plan;
-      e.plan = recalcRemaining({ ...common, plan: e.plan, model: e.model, models: e.models, gainCap: e.mode === "calibrating" && si === 0 ? 1 : 0.5 });
-      // Judge the set against what was prescribed for today, not the strength
-      // model: matching or beating the plan never lowers the sets after it.
-      if (planned && !planned.test && metOrBeat(rec, planned)) e.plan = noLowerThan(e.plan, before, rec, planned, e.ex);
-    } else if (!e.plan && e.mode === "manual") {
+      e.plan = planFromTest(e.plan, rec, planned, e.slot.repRange, e.ex, opts);
+      if (planned.test && metOrBeat(rec, planned)) e.plan = noLowerThan(e.plan, before, rec, planned, e.ex);
+    } else if (!asPlanned) {
+      // Every other set is judged against today's plan, whatever weight you
+      // used, never against the long-term strength model.
+      e.plan = adjustStraight(e.plan, rec, planned, e.slot.repRange, e.ex, opts);
+    }
+    if (!e.plan && e.mode === "manual") {
       // First set on an unknown exercise: build a model from it, then coach the rest.
       let m = newModel(e.ex.id, { kClass: e.ex.kClass });
       const eff = toEffective(e.ex, rec.load, s.bodyweight ?? 0);
@@ -626,7 +575,8 @@ export function toRows(s) {
       const reps = uni ? `L:${l.reps.L}/R:${l.reps.R}` : l.reps;
       const rpe = l.rir == null ? "" : String(Math.max(0, 10 - l.rir));
       rows.push([s.date, s.dayKey, e.name, l.index + 1, weight, reps, note, s.sessionKey, rpe, "1",
-        e.ex?.id ?? "", l.plannedLoad ?? "", l.plannedReps ?? "", l.plannedRir ?? "", "", ENGINE_VERSION, sNote]);
+        e.ex?.id ?? "", l.plannedLoad ?? "", l.plannedReps ?? "", l.plannedRir ?? "", "", ENGINE_VERSION, sNote,
+        l.at ? Math.round(l.at / 1000) : "", l.rest ?? "", l.restPlanned ?? ""]);
     }
   }
   return rows;

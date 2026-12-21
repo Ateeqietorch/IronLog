@@ -15,16 +15,17 @@
 import { daysBetween, defaultK } from "./model.js";
 import {
   LANDMARKS, ADD_ON_OK, SESSION_CAP, EXPOSURE_MIN, volumeByDate, rollingWeek, exposuresPerWeek, dayGaps,
-  muscleTargets, allocateSets, comparePerformance, primaryOnDay,
+  muscleTargets, allocateSets, ISO_MAX, comparePerformance, primaryOnDay,
 } from "./volume.js";
 import { exerciseHistory, decide, effectiveRange, leverLabel } from "./progress.js";
 import { blockFor, rirFor, isFinalWeek, deloadSignal, deloadDates } from "./block.js";
 import { niceMuscleName as nice } from "./directives.js";
 import { typeOf, contextOn, convertLoad, typeRest, typeTechnique, dayModeOf } from "./programs.js";
-import { tempoFor } from "./tempo.js";
+import { tempoFor, flagHitsMuscle } from "./tempo.js";
 import { ladderFor } from "./prescribe.js";
 import { pyramidApplies, pyramidSets, heavierStraightSets } from "./pyramid.js";
 import { holdLastTime } from "./floor.js";
+import { repsFirstSets } from "./reps.js";
 
 export const DEFAULT_MINUTES = 75;
 export const MAX_SETS = 5; // per exercise per session
@@ -138,6 +139,22 @@ export function planDay({
   const targets = muscleTargets({
     sessions: summaries, feedback, block, freq, program, index, priorities: dir.priorities ?? {}, nudges: dir.nudges ?? [], date,
   });
+  // A target the program can't deliver isn't a target: cap each muscle at
+  // what its best day can hold (sets per exercise × its exercises).
+  const holds = (d, m) => {
+    const own = d.exercises.map((s) => index.byId.get(s.exerciseId)).filter((ex) => (ex?.contributions?.[m] ?? 0) >= 1);
+    const direct = own.reduce((a, ex) => a + (ex.kClass === "isolation" ? ISO_MAX + (own.length === 1 ? 1 : 0) : MAX_SETS), 0);
+    const indirect = d.exercises.reduce((a, s) => { const c = index.byId.get(s.exerciseId)?.contributions?.[m] ?? 0; return a + (c > 0 && c < 1 ? c * (s.sets ?? 3) : 0); }, 0);
+    return direct ? direct + indirect : 0;
+  };
+  // Small muscles can also get an add-on exercise on another day, so their
+  // target keeps growing.
+  for (const [m, t] of Object.entries(targets)) {
+    if (ADD_ON_OK.includes(m)) continue;
+    const room = Math.max(0, ...program.days.map((d) => holds(d, m)));
+    if (!(room > 0) || !(t.perSession > room)) continue;
+    t.wanted = t.perSession; t.perSession = r1(room); t.weekly = r1(room * t.freq); t.capped = true;
+  }
   const done7 = rollingWeek(volumeByDate(past, index), date, { includeDate: false });
   const notes = [];
   const todayFb = new Map(feedback.filter((f) => f.date === date && f.muscle).map((f) => [f.muscle, f]));
@@ -282,7 +299,7 @@ export function planDay({
 
   // ── Notes for "Checked before you start" ─────────────────────────────────
   if (block.deload) notes.push({ kind: "note", rule: "block", text: block.early ? "Deload week (started early): same exercises, half the sets, easy effort." : `Deload week after ${block.of} weeks of building: same exercises, half the sets, easy effort.` });
-  for (const g of dayGaps(day, index)) notes.push({ kind: "note", rule: "structure", muscle: g.muscle, text: `${g.text}. Swap one isolation exercise for a compound (Switch exercise → Permanent), or ask the coach.` });
+  for (const g of dayGaps(day, index, dir.constraints ?? [])) notes.push({ kind: "note", rule: "structure", muscle: g.muscle, text: g.protected ? `${g.text}. Remove the flag in Coach → rules when it's healed.` : `${g.text}. To add one: Plan → Program → Edit.` });
   if (block.deload) {} else if (block.reentry) notes.push({ kind: "note", rule: "block", text: "First week back after a break: a little lighter, sets end 3 reps short of failure, and set 1 of each exercise checks your strength." });
   for (const [m, t] of Object.entries(targets)) {
     if (!(t.debt > 0) || !desired[m]) continue;
@@ -306,7 +323,7 @@ export function planDay({
     if (t.level === "indirect" && !(done7[m] > 0)) continue;
     const done = done7[m] ?? 0;
     muscles[m] = {
-      level: t.level, perSession: t.perSession, weeklyTarget: r1(Math.max(t.weekly, t.level === "maintain" ? t.landmarks.MV : t.landmarks.MEV)),
+      level: t.level, perSession: t.perSession, weeklyTarget: r1(t.capped ? t.weekly : Math.max(t.weekly, t.level === "maintain" ? t.landmarks.MV : t.landmarks.MEV)), capped: !!t.capped,
       done7: r1(done), today: plannedToday[m] ?? 0, floor: t.level === "maintain" ? t.landmarks.MV : t.landmarks.MEV, max: t.landmarks.MRV,
       freq: t.freq, status: done < (t.level === "maintain" ? t.landmarks.MV : t.landmarks.MEV) ? "behind" : done > t.landmarks.MRV ? "high" : "ok",
       lastChange: t.history[t.history.length - 1] ?? null, changes: t.history.slice(-6), start: t.start,
@@ -362,11 +379,19 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   const firstInBlock = allowBlockTest && !block.deload && block.week <= 2 && block.start && lastDate && !tested;
   const longGap = lastDate && daysBetween(lastDate, date) > 16;
   const asked = dir.calibrate === true || (Array.isArray(dir.calibrate) && dir.calibrate.includes(ex.id));
+  const skipDates = deloadDates(sets.filter((s) => s.date < date).map((s) => s.date), { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom });
+  // Deload sets are light on purpose, so they're never what the next numbers
+  // are built from (or compared with).
+  const working = history.filter((h) => !skipDates.has(h.date));
+  const anchors = working.length ? working : history;
+  const lastAny = history[history.length - 1]?.date ?? null;
+  const newBlock = !!(block?.start && anchors.length && anchors[anchors.length - 1].date < block.start && block.number > 1 && !block.deload);
+  const repsFirst = type === "tempo-day" && !converted && !block.deload && !asked && !longGap;
   const decision = decide({
     ex, history, model, repRange, rir, sets: nSets ?? slot?.sets ?? 3, date, gymProfile, bodyweight, policy: typeOf(type).policy ?? dir.progression ?? "balanced",
     techniques: dir.techniques ?? {}, finalWeek: isFinalWeek(block), deload: block.deload, muscleGapDays,
-    calibrate: !!(firstInBlock || longGap || asked || converted),
-    skipDates: deloadDates(sets.filter((s) => s.date < date).map((s) => s.date), { weeks: dir.blockWeeks ?? 5, deloadFrom: dir.deloadFrom, newBlockFrom: dir.newBlockFrom }),
+    calibrate: !!((firstInBlock && !repsFirst) || longGap || asked || converted),
+    skipDates,
   });
   let decision2 = decision;
   if (converted && decision.lever !== "calibrate") {
@@ -375,7 +400,7 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   // Strength days: compounds pyramid (8, 6, 4, back-off 8) instead of
   // straight sets. The heavy set is the reading, so no separate test set.
   if (pyramidApplies({ ex, type, block, directives: dir }) && decision2.lever !== "calibrate") {
-    const p = pyramidSets({ ex, history, model, nSets: nSets ?? slot?.sets ?? 4, date, gymProfile, bodyweight });
+    const p = pyramidSets({ ex, history: anchors, model, nSets: nSets ?? slot?.sets ?? 4, date, gymProfile, bodyweight, lastAny, newBlock });
     if (p) decision2 = p;
   }
   // Strength days, straight sets: if the plan holds reps above the low end
@@ -383,22 +408,40 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   if (type === "strength-day" && !block.deload && decision2.lever !== "pyramid" && !["calibrate", "back-off", "deload", "recalibrate"].includes(decision2.lever) && !decision2.reason?.test) {
     const aim = Math.round(repRange[0] + (repRange[1] - repRange[0]) / 3);
     if ((decision2.sets ?? []).some((x) => x.reps > aim + 1)) {
-      const h = heavierStraightSets({ ex, history, model, repRange, nSets: decision2.sets.length, date, gymProfile, bodyweight, rir: Number.isFinite(rir) ? rir : 2 });
+      const h = heavierStraightSets({ ex, history: anchors, model, repRange, nSets: decision2.sets.length, date, gymProfile, bodyweight, rir: Number.isFinite(rir) ? rir : 2 });
       if (h && h.load > decision2.load) decision2 = h;
     }
+  }
+  // Tempo days: more reps than last time at one weight.
+  if (repsFirst && !["calibrate", "recalibrate"].includes(decision2.lever)) {
+    const t = repsFirstSets({ ex, history: anchors, repRange, nSets: nSets ?? slot?.sets ?? 3, rir: Number.isFinite(rir) ? rir : 1, date, bodyweight, gymProfile, lastAny, blockStart: block?.start ?? null });
+    if (t) decision2 = decision2.reason?.technique && t.lever === "add-reps" ? { ...t, reason: { ...t.reason, technique: decision2.reason.technique } } : t;
   }
   // Last time is the floor: never less than you did last time at the same
   // point in the exercise unless there's a reason (deload, new block, sore,
   // long gap, test set), and the plan beats last time somewhere.
-  decision2 = holdLastTime({ ex, decision: decision2, history, date, block, extraRir, converted, gymProfile, bodyweight });
+  decision2 = holdLastTime({ ex, decision: decision2, history: anchors, date, block, extraRir, converted, gymProfile, bodyweight });
+  // The muscle itself is flagged (a strained adductor on the adduction
+  // machine): rehab work. The weight you opened with, reps in the range, 3
+  // left on every set, nothing all-out, until the flag comes off.
+  const hurt = (dir.constraints ?? []).find((c) => c.type === "joint_flag" && !c.removed && c.source !== "default" && flagHitsMuscle(c.target, ex));
+  if (hurt && !block.deload && anchors.length && decision2.sets?.length) {
+    const l = anchors[anchors.length - 1];
+    const open = Math.min(...l.sets.map((s) => s.load));
+    const reps = Math.max(1, Math.min(repRange[1], Math.max(...l.sets.filter((s) => s.load === open).map((s) => s.reps))));
+    const n = Math.min(3, decision2.sets.length);
+    decision2 = { lever: "hold", load: open, sets: Array.from({ length: n }, (_, i) => ({ index: i, load: open, reps, rir: 3, ...(i === n - 1 ? { last: true } : {}) })),
+      text: `Your ${String(hurt.target).replace(/-/g, " ")} is flagged, so this stays light and easy: ${n} sets of ${open}×${reps} with 3 left. Stop if it hurts.`,
+      reason: { lever: "hold", rehab: true, range: repRange, rir: 3 } };
+  }
   // Program type technique on the last set (Metabolic: myo-reps; Stretch:
   // long-length partials) on machines and cables.
-  const tech = !block.deload && !decision2.reason?.technique && !decision2.reason?.test && decision2.lever !== "calibrate"
+  const tech = !block.deload && !decision2.reason?.rehab && !decision2.reason?.technique && !decision2.reason?.test && decision2.lever !== "calibrate"
     ? typeTechnique(type, ex, dir.techniques ?? {}) : null;
   if (tech) decision2 = { ...decision2, reason: { ...decision2.reason, technique: tech }, text: `${decision2.text ?? ""} ${typeOf(type).name} block: ${tech === "myo-reps" ? "myo-reps" : "long-length partials"} after the last set.`.trim() };
   const tempo = tempoFor(ex, type, { constraints: dir.constraints ?? [], technique: tech ?? decision2.reason?.technique ?? null });
   const restSec = typeRest(type, ex);
-  return { blockTest: !!(firstInBlock && decision2.reason?.test), sets: decision2.sets?.length ?? nSets ?? slot?.sets ?? 3, rir, repRange, decision: decision2, history: history.slice(-3), label: leverLabel(decision2), tempo, restSec, programType: type };
+  return { blockTest: !!(firstInBlock && decision2.reason?.test), sets: decision2.sets?.length ?? nSets ?? slot?.sets ?? 3, rir: decision2.reason?.rehab ? 3 : rir, repRange, decision: decision2, history: history.slice(-3), label: leverLabel(decision2), tempo, restSec, programType: type };
 }
 
 // History an exercise is progressed from: sessions done in the same context

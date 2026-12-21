@@ -107,6 +107,8 @@ export function deloadSignal({ musclePerf = {}, joints = [], date }) {
 export function blockLine(block, rir) {
   if (block.deload) return "Deload week · easy sets, half the volume";
   if (block.reentry) return `Re-entry week · ${rir} in the tank`;
+  // Strength-day pyramids run at a fixed effort, whatever the week.
+  if (block.dayMode === "strength-day") return `Strength day · Week ${block.week} of ${block.of} · top set 1 left, others 2`;
   const t = block.dayMode ? `${typeOf(block.dayMode).name} · ` : block.type && block.type !== "volume" ? `${typeOf(block.type).name} · ` : "";
   return `${t}Week ${block.week} of ${block.of} · ${rir} in the tank`;
 }

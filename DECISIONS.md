@@ -139,3 +139,14 @@ Ateeq wanted one heavy day and one tempo day per muscle each week inside his PPL
 - **Tempo day:** compounds 8–12, isolation 10–15, the tempo-block tempo, 2 min / 90 s rest, `reps-first` aim (reps climb at a weight; weight only at the top). Its sets are the tempo context, worked out per session from the day it was logged under (`dayContexts`), so tempo sets are never compared with heavy ones. The first tempo session converts from normal sets (×0.88), snapped down to a loadable weight, with a test set.
 - **The lifter's rep-range directives still win** (his 8–12 isolation cap and the 12–20 hip-abduction rehab range apply on both days).
 - **New program, installed once per device** (`data/seed-program.js`, id `ppl-strength-tempo-1`): Push/Pull/Legs A = Strength, Push/Pull/Legs B = Tempo, built from the exercises he already does, different variations on A and B days where it helps, no single-leg work (left adductor) and no barbell hinges (lower back). The program it replaces is kept; Plan → Program → "Restore my previous program" puts it back.
+
+## Dec 21 2026: full review, fixes shipped
+
+- **Sets inside a workout** (`engine/adjust.js`): judged only against today's plan. The strength model no longer re-plans mid-workout (it turned 42.5×8 on a 40×8 plan into "85×11"). Beating a set never lowers a later one; a one-rep miss drops a pyramid one step, or nothing when the next weight is a >4% jump.
+- **Deload**: about 10% lighter, worked out from strength with 4+ reps left. Unrated "hit the target" sets used to make the deload repeat last time's opening sets. Deload sessions are never the anchor for pyramids or the floor.
+- **Tempo days** (`engine/reps.js`): straight sets at one weight, more total reps than last tempo day, weight up when every set reaches the top. The easy first week of a block isn't the anchor for week 2.
+- **Pyramids**: the max-reps back-off set counts (2+ over adds up to 3%, 2+ under holds). At the top of the stack the top set adds a rep each time.
+- **Leg volume**: targets are capped at what the program can hold; a muscle's only exercise can reach 5 sets; a flagged joint replaces the "add a leg press" note. An exercise whose own muscle is flagged stays light (3 left).
+- **App**: like-for-like "last time" and end-of-workout comparison, log button near the top, scroll to top on a new exercise, max-reps entry starts blank, History → Edit sets, Program → Edit (no AI), lift goals, real rest times (columns R–T).
+- **Program backup**: falls back to the Nutrition table (key `program`) when the deployed backend has no Program tab. No redeploy needed.
+- Revert point: branch `pre-review-2026-12-21`.

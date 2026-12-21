@@ -110,11 +110,11 @@ test("stalled for a few sessions on a machine: same plan plus a technique on the
   assert.equal(pickTechnique(ex("barbell-bench-press")), null);
 });
 
-test("deload: same weights, fewer reps, 4 in the tank", () => {
+test("deload: about 10% lighter, 4 or more in the tank", () => {
   const h = [sess("2026-10-20", [S(180, 8), S(180, 7)])];
   const d = decide({ ex: ex("barbell-bench-press"), history: h, repRange: [6, 10], rir: 4, sets: 2, date: "2026-10-27", deload: true });
   assert.equal(d.lever, "deload");
-  assert.ok(d.sets.every((s) => s.load === 180 && s.rir === 4 && s.reps <= 6));
+  assert.ok(d.sets.every((s) => s.load <= 180 * 0.92 && s.load >= 180 * 0.8 && s.rir === 4 && s.reps <= 8));
 });
 
 test("no history → calibrate (the cold start handles it)", () => {

@@ -242,16 +242,22 @@ export function decide({ ex, history, model = null, repRange, rir = 2, sets: nSe
     return { lever, load: s[0].load, sets: s, text, reason: { ...base, lever, ...extra } };
   };
 
-  // Deload: same weights, reps well short of failure, half the sets (the
-  // brain halves the count).
+  // Deload: about 10% lighter, every set 4+ reps short of failure, half the
+  // sets (the brain halves the count). Worked out from strength, because sets
+  // where you hit the target are saved unrated: repeating last time's opening
+  // sets would be a normal hard session, not a deload.
   if (deload) {
-    // anchored() at the deload target already takes reps off for the extra
-    // reps in reserve; cap the cut at 3 so it stays a real stimulus.
-    const setsOut = anchored(0).map((s, i) => {
-      const b = last.sets[Math.min(i, last.sets.length - 1)];
-      return { ...s, reps: Math.max(Math.min(lo, b.reps), b.reps - 3, s.reps), rir: Math.max(4, r) };
-    });
-    return result("deload", setsOut, `Deload: same weights as last time, about 4 reps short of failure, half the sets. Recovery is the point this week.`);
+    const E = Math.max(...last.sets.map((s) => (effOf(s.load) * (1 + (s.reps + Math.min(1, s.rir ?? 1)) / k)) / decay ** atIdx(s)));
+    const base0 = effOf(last.sets[0].load);
+    const target = Math.max(4, r);
+    const at = (c, i) => Math.floor(k * ((E * decay ** i) / c.eff - 1) - target);
+    const want = Math.max(3, Math.min(lo, last.sets[0].reps - 1));
+    const under = lad.filter((c) => c.eff <= base0 * 0.92 + 1e-9);
+    const pool = under.length ? under : [lad[0]];
+    const pick = [...pool].reverse().find((c) => at(c, nSets - 1) >= want) ?? pool[0];
+    const cap = Math.max(want, Math.min(hi, last.sets[0].reps));
+    const setsOut = Array.from({ length: nSets }, (_, i) => ({ index: i, load: pick.logged, reps: Math.max(1, Math.min(cap, at(pick, i))), rir: target }));
+    return result("deload", setsOut, `Deload: about 10% lighter, stop with 4 or more reps left, half the sets: ${fmt(setsOut)}. Recovery is the point this week.`);
   }
   // Away a while: be conservative and let set 1 recalibrate.
   if (gap > RECALIBRATE_AFTER) {

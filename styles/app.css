@@ -319,3 +319,30 @@ body:not([data-tab="train"]) .app.resting { padding-bottom: calc(68px + env(safe
 .wk-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 8px; text-align: center; font-size: 15px; }
 .wk-nav .icon-btn[disabled] { opacity: 0.3; }
 .drow { width: 100%; text-align: left; align-items: center; }
+
+/* Dec 21 2026 review: 44 px targets, history and program editing */
+.icon-btn, .ex-nav .icon-btn, .tn-ctl button, .tech-step .icon-btn { width: 44px; height: 44px; border-radius: 22px; }
+.link { min-height: 44px; }
+.chip, .chips.fb .chip, .seg button, .set, .last, .set.add, .set.warm, .t-day { min-height: 44px; }
+.reason { min-height: 44px; align-items: center; }
+.note-chips button { height: 44px; border-radius: 22px; }
+.rest { height: 52px; }
+.rest .acts button { min-width: 48px; min-height: 44px; }
+.toast-act { min-width: 44px; min-height: 44px; }
+.app.resting { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+.set-acts { display: flex; gap: 6px; }
+.set-acts .set { flex: 1; justify-content: center; }
+.last { margin-top: 6px; }
+.h-acts { display: flex; gap: 4px; }
+.h-acts .link { margin: 0; padding: 4px 6px; }
+.prop-acts.one { grid-template-columns: 1fr; }
+.hs-row { display: grid; grid-template-columns: 18px 1fr 12px 1fr 44px; gap: 8px; align-items: center; margin-bottom: 6px; }
+.hs-row input { height: 44px; width: 100%; min-width: 0; text-align: center; font-size: 18px; border-radius: var(--r-control); border: 1px solid var(--seam); background: var(--iron); color: var(--silver); }
+.hs-add { margin: 0; padding-left: 0; }
+.pe-row { padding: 10px 0; border-bottom: 1px solid var(--seam); }
+.pe-top, .pe-ctl { display: flex; align-items: center; gap: 8px; }
+.pe-ctl { margin-top: 4px; }
+.pe-name { flex: 1; font-size: 16px; }
+.pe-n { font-size: 24px; min-width: 20px; text-align: center; }
+.icon-btn[disabled] { opacity: .3; }
+select.search { appearance: none; }

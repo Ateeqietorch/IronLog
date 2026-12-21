@@ -3,7 +3,10 @@
 import { get, post } from "./sheets.js";
 
 export const LOG_COLUMNS = ["Date", "Day", "Exercise", "Set", "Weight", "Reps", "Notes", "SessionKey", "RPE", "Completed",
-  "ExerciseId", "PlannedLoad", "PlannedReps", "PlannedRIR", "PredictedReps", "EngineVersion", "WorkoutNote"];
+  "ExerciseId", "PlannedLoad", "PlannedReps", "PlannedRIR", "PredictedReps", "EngineVersion", "WorkoutNote",
+  // When the set was logged (unix seconds), seconds since the set before, and
+  // the rest the timer asked for.
+  "LoggedAt", "RestSec", "RestPlanned"];
 
 export const cleanDate = (raw) => String(raw ?? "").slice(0, 10);
 
@@ -26,13 +29,15 @@ export function rowToObject(r) {
     notes: r[6] ?? "", sessionKey: String(r[7] ?? ""), rpe: r[8] ?? "", completed: r[9] ?? "", exerciseId: r[10] ?? "",
     ...(r.length > 11 ? { plannedLoad: r[11] ?? "", plannedReps: r[12] ?? "", plannedRir: r[13] ?? "", predictedReps: r[14] ?? "", engineVersion: r[15] ?? "" } : {}),
     sessionNote: r[16] ?? "",
+    ...(r[17] || r[18] || r[19] ? { loggedAt: r[17] ?? "", restSec: r[18] ?? "", restPlanned: r[19] ?? "" } : {}),
   };
 }
 
 // Back to a sheet row, for re-saving a past workout (e.g. with new notes).
 export function objectToRow(o) {
   return [o.date, o.day, o.exercise, o.set, o.weight, o.reps, o.notes ?? "", o.sessionKey, o.rpe ?? "", o.completed ?? "",
-    o.exerciseId ?? "", o.plannedLoad ?? "", o.plannedReps ?? "", o.plannedRir ?? "", o.predictedReps ?? "", o.engineVersion ?? "", o.sessionNote ?? ""];
+    o.exerciseId ?? "", o.plannedLoad ?? "", o.plannedReps ?? "", o.plannedRir ?? "", o.predictedReps ?? "", o.engineVersion ?? "", o.sessionNote ?? "",
+    o.loggedAt ?? "", o.restSec ?? "", o.restPlanned ?? ""];
 }
 
 export async function readLog(opts) {

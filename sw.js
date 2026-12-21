@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironlog-shell-v45";
+const CACHE_NAME = "ironlog-shell-v46";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -57,6 +57,10 @@ const SHELL_FILES = [
   "./engine/tempo.js",
   "./engine/pyramid.js",
   "./engine/floor.js",
+  "./engine/adjust.js",
+  "./engine/reps.js",
+  "./engine/history.js",
+  "./ui/program-edit.js",
   "./ui/agent.js",
   "./engine/nutrition.js",
   "./engine/foods.js",

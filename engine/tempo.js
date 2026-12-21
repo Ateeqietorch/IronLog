@@ -77,6 +77,13 @@ export function flagCovers(target, ex) {
   return Object.keys(ex.contributions ?? {}).some((m) => (ex.contributions[m] ?? 0) >= 1 && t.includes(m.replace(/s$/, "")));
 }
 
+// The flag names a muscle this exercise mainly trains (not just a joint it
+// passes through).
+export function flagHitsMuscle(target, ex) {
+  const t = String(target ?? "").toLowerCase();
+  return !!t && Object.entries(ex?.contributions ?? {}).some(([m, c]) => c >= 1 && t.includes(m.replace(/s$/, "")));
+}
+
 const parse = (code) => {
   const p = P(String(code ?? ""));
   return p.length === 4 && p.every((x) => Number.isFinite(x) && x >= 0) ? p : null;

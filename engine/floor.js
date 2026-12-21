@@ -59,7 +59,9 @@ export function holdLastTime({ ex, decision, history, date, block = {}, extraRir
   // 1. Floor each set.
   let raised = false;
   let sets = decision.sets.map((s, i) => {
-    if (s.test) return s;
+    // The set before a maxed-out top set sits one pin lower on purpose, so the
+    // top set can add reps.
+    if (s.test || s.underMax) return s;
     const refs = lastSets.filter((x, j) => j >= i && x.reps >= s.reps);
     if (!refs.length) return s;
     const best = refs.reduce((a, b) => (eff(b.load) > eff(a.load) ? b : a));

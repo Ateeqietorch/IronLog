@@ -14,6 +14,7 @@ import { sumItems } from "../engine/foods.js";
 import { PROGRAM_SEED } from "../data/seed-program.js";
 import { loadProgram, replaceSlot, updateSlot, insertSlot, saveProgramStorage, readProgramStorage, editProgram, storageFrom } from "../data/program.js";
 import { newTrial, applyTrials, recordSession, resolveTrial } from "../data/trials.js";
+import { rebuildSession } from "../engine/history.js";
 import { buildSession, toRows, applyChanges, planOne } from "./session.js";
 import { planExercise as brainPlanExercise } from "../engine/brain.js";
 import { validateDay } from "../engine/validate.js";
@@ -21,7 +22,7 @@ import { muscleState, recovered, chooseNextDay } from "../engine/recovery.js";
 import { assessSession } from "../engine/assess.js";
 import { withDefaults, mergeConstraints, active, cleanConstraint } from "../data/constraints.js";
 
-const K = { session: "il3:session", log: "il3:logCache", meso: "il3:meso", settings: "il3:settings", pending: "il3:pending", bw: "il3:bodyweight", trials: "il3:trials", own: "il3:ownExercises", constraints: "il3:constraints", feedback: "il4:feedback", directives: "il4:directives", nutrition: "il4:nutrition", weights: "il4:weights", weightsPending: "il4:weightsPending" };
+const K = { session: "il3:session", log: "il3:logCache", meso: "il3:meso", settings: "il3:settings", pending: "il3:pending", bw: "il3:bodyweight", trials: "il3:trials", own: "il3:ownExercises", constraints: "il3:constraints", feedback: "il4:feedback", directives: "il4:directives", nutrition: "il4:nutrition", weights: "il4:weights", weightsPending: "il4:weightsPending", goals: "il4:goals" };
 
 export const ls = {
   get(k, fallback = null) { try { const v = localStorage.getItem(k); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -44,6 +45,8 @@ export const state = {
   // Nutrition (engine/nutrition.js): profile + goal, weekly check-ins,
   // optional daily intake, and every weigh-in.
   nutrition: { profile: null, goal: null, proteinPerLb: null, checkins: [], intake: [], saved: [] }, weights: [],
+  // Lift goals: [{ id, exerciseId, load, reps, at, start }].
+  goals: [],
 };
 
 export function emit() { for (const f of state.listeners) f(state); }
@@ -124,6 +127,7 @@ export async function boot({ fixture = null } = {}) {
   state.feedback = ls.get(K.feedback, []);
   state.directives = ls.get(K.directives, []);
   state.constraints = withDefaults(ls.get(K.constraints, []));
+  state.goals = ls.get(K.goals, []);
   let own = ls.get(K.own, []);
   if (!fixture) {
     try {
@@ -527,6 +531,33 @@ export async function updateSessionNotes(sessionKey, { exerciseNotes = {}, sessi
   }
 }
 
+// Change the sets of a workout that's already saved (History → Edit sets):
+// fix a number, add a forgotten set or exercise, or delete one.
+export async function updateSessionSets(sessionKey, exercises) {
+  const mine = state.rows.filter((r) => r.sessionKey === sessionKey);
+  const r = rebuildSession(mine, exercises);
+  if (r.error) return { ok: false, msg: r.error };
+  const rows = r.rows.map(objectToRow);
+  state.rows = [...state.rows.filter((x) => x.sessionKey !== sessionKey), ...r.rows];
+  ls.set(K.log, state.rows);
+  addPending({ sessionKey, rows, rowsObj: r.rows });
+  rebuildModels();
+  if (state.session?.saved) refreshPreview(); else refreshToday();
+  emit();
+  try { await save(sessionKey, rows); dropPending(sessionKey, rows); return { ok: true, pending: false }; }
+  catch { state.sync = "pending"; emit(); return { ok: true, pending: true }; }
+}
+
+// ── Lift goals ─────────────────────────────────────────────────────────────
+// Backed up in the Nutrition table (a plain key/value sheet every deployed
+// backend has).
+export function setGoals(list) {
+  state.goals = list;
+  ls.set(K.goals, list);
+  saveRemote("Nutrition", [{ key: "liftGoals", value: { list } }]);
+  emit();
+}
+
 // Hooks run after a workout is finished.
 const onFinish = new Set([(s) => setTrials(recordSession(state.trials, s))]);
 export const afterFinish = (f) => onFinish.add(f);
@@ -728,6 +759,7 @@ export async function syncNutrition() {
   try {
     const recs = await tables.list("Nutrition");
     const by = Object.fromEntries(recs.map((r) => [r.key, r.value]));
+    if (ls.get(K.goals, null) == null && by.liftGoals?.list?.length) { state.goals = by.liftGoals.list; ls.set(K.goals, state.goals); emit(); }
     const n = state.nutrition;
     if (!n.profile && by.settings?.profile) {
       state.nutrition = { ...n, ...by.settings, checkins: by.checkins?.list ?? [], intake: by.intake?.list ?? [], saved: by.saved?.list ?? [] };
@@ -907,7 +939,30 @@ export function persistProgram(storage, { push = true } = {}) {
   const at = new Date().toISOString();
   ls.set(PROGRAM_AT, at);
   if (state.index) state.program = loadProgram(state.index);
-  if (push) saveRemote("Program", [{ key: "program", value: { exercises: storage.exercises, dayLabels: storage.dayLabels ?? {}, updatedAt: at } }]);
+  if (push) pushProgram({ exercises: storage.exercises, dayLabels: storage.dayLabels ?? {}, updatedAt: at });
+}
+
+// The backend deployed on the sheet may predate the Program tab. Then the
+// program is kept in the Nutrition table (plain key/value, always there), so
+// it's backed up without redeploying anything.
+async function pushProgram(value) {
+  state.pendingSave = (async () => {
+    try { await tables.upsert("Program", [{ key: "program", value }]); }
+    catch (e) {
+      if (!/unknown table/i.test(String(e?.message))) { queueSave("Nutrition", [{ key: "program", value }]); state.sheetSync = "failing"; state.sheetError = String(e?.message ?? e); state.programSync = "local"; emit(); return false; }
+      if (!(await saveRemote("Nutrition", [{ key: "program", value }]))) { state.programSync = "local"; return false; }
+    }
+    state.programSync = "ok"; emit();
+    return true;
+  })();
+  return state.pendingSave;
+}
+async function pullProgram() {
+  const from = async (t) => (await tables.list(t)).find((r) => r.key === "program")?.value ?? null;
+  let a = null;
+  try { a = await from("Program"); } catch (e) { if (!/unknown table/i.test(String(e?.message))) throw e; }
+  const b = await from("Nutrition");
+  return !a ? b : !b ? a : String(b.updatedAt) > String(a.updatedAt) ? b : a;
 }
 
 // Install a program seed once per device (data/seed-program.js), keeping the
@@ -919,7 +974,10 @@ export function seedProgram(seed = PROGRAM_SEED) {
   const already = cur.exercises && Object.keys(seed.exercises).every((k) => Array.isArray(cur.exercises[k]));
   if (!already) {
     if (cur.exercises && Object.keys(cur.exercises).length) ls.set(BACKUP_KEY, { exercises: cur.exercises, dayLabels: cur.dayLabels ?? {}, savedAt: new Date().toISOString() });
-    persistProgram(structuredClone({ exercises: seed.exercises, dayLabels: seed.dayLabels }));
+    const copy = structuredClone({ exercises: seed.exercises, dayLabels: seed.dayLabels });
+    // A phone with no program yet gets the seed unstamped, so your backed-up
+    // program from the sheet wins instead of being overwritten by it.
+    if (cur.exercises && Object.keys(cur.exercises).length) persistProgram(copy); else saveProgramStorage(copy);
   }
   ls.set(SEED_KEY, seed.id);
   return !already;
@@ -937,8 +995,7 @@ export function restorePreviousProgram() {
 
 export async function syncProgram() {
   try {
-    const recs = await tables.list("Program");
-    const remote = recs.find((r) => r.key === "program")?.value;
+    const remote = await pullProgram();
     const localAt = ls.get(PROGRAM_AT, null);
     const local = readProgramStorage();
     const hasLocal = local.exercises && Object.keys(local.exercises).length;
@@ -951,7 +1008,7 @@ export async function syncProgram() {
     } else if (hasLocal && (!remote || String(localAt ?? "") > String(remote.updatedAt ?? ""))) {
       const at = localAt ?? new Date().toISOString();
       ls.set(PROGRAM_AT, at);
-      await tables.upsert("Program", [{ key: "program", value: { exercises: local.exercises, dayLabels: local.dayLabels ?? {}, updatedAt: at } }]);
+      if (!(await pushProgram({ exercises: local.exercises, dayLabels: local.dayLabels ?? {}, updatedAt: at }))) return;
     }
     state.programSync = "ok";
   } catch {

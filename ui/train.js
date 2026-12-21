@@ -11,7 +11,10 @@ import { resolveExercise, normalizeName } from "../engine/catalog.js";
 import { tempoText, workVerb, tempoFor } from "../engine/tempo.js";
 import { statusLine } from "../engine/meso.js";
 import { esc, sheet, closeSheet, toast, buzz, fmtDate } from "./dom.js";
-import { startRest, primeAlerts, hide as hideRest } from "./rest.js";
+import { startRest, primeAlerts, hide as hideRest, restSecondsFor } from "./rest.js";
+import { restStats, restText } from "../engine/history.js";
+import { dayContexts } from "../engine/brain.js";
+import { dayModeOf } from "../engine/programs.js";
 import { warmupSets, warmMuscles } from "../engine/warmup.js";
 
 let chosenRir = null; // reps-in-reserve chip for the set on screen
@@ -124,8 +127,18 @@ function afterAsk(s, e, i, { inSheet = false } = {}) {
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
 const LEVER_CLASS = { "add-reps": "up", "add-load": "up", coarse: "up", intensify: "up", hold: "", "back-off": "down", recalibrate: "", deload: "", calibrate: "" };
 
+// Which exercise was on screen, so moving to another one starts at its top.
+let shown = null;
 export function renderTrain(root) {
   const s = state.session;
+  const at = s && !s.saved ? `${s.sessionKey}|${s.cur}` : s ? "saved" : null;
+  const moved = shown != null && at !== shown;
+  shown = at;
+  draw(root, s);
+  if (moved) window.scrollTo({ top: 0 });
+}
+
+function draw(root, s) {
   if (!s) { root.innerHTML = `<div class="splash"><div class="display">IronLog</div></div>`; return; }
   if (s.saved) return renderSaved(root, s);
 
@@ -191,7 +204,7 @@ function nowCard(s, e) {
   const amrap = repsMode && amrapSet(e, si);
   const btnLabel = manualFirst ? `Enter set 1` : repsMode ? (amrap ? "Log my reps" : `Done: ${t.reps} reps`) : chosenRir === plannedRir ? "Done as planned" : `Log set ${si + 1}`;
   const effortBlock = repsMode
-    ? `<div class="label">${manualFirst ? `Pick a weight you could do about ${e.slot?.repRange?.[1] ?? t.reps} times with 2–3 left, then enter what you did. The rest of today is set from it.` : amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop. Got a different number? Tap “Edit”.`}</div>`
+    ? `<div class="label">${manualFirst ? `Pick a weight you could do about ${e.slot?.repRange?.[1] ?? t.reps} times with 2–3 left, then enter what you did. The rest of today is set from it.` : amrap ? `${e.plan?.sets?.[si]?.test ? "Test set" : "Last set"}: as many reps as you can with good form${e.ex?.kClass === "isolation" ? "" : " (stop one rep before it would break down)"}. Aim for ${t.reps}+.` : `Hit ${t.reps} and stop.`}</div>`
     : `<div class="label">How close to failure? <span class="mut">(rate right after the last rep)</span></div>
     <div class="chips" role="group" aria-label="How close to failure">${chips}</div>`;
 
@@ -215,12 +228,18 @@ function nowCard(s, e) {
     <div class="units"><span style="min-width:120px">${unitsFor(e.ex)}</span><span>reps</span></div>`}
     ${tempoChip}
     ${lastTimeRow(s, e)}
-    ${reasonText && !manualFirst ? `<button class="reason one" id="why" aria-label="Why these numbers: ${esc(reasonText)}"><i class="ti ${icon}" aria-hidden="true"></i><span>${manualFirst ? "" : "<b>Why:</b> "}${esc(reasonText)}</span><i class="ti ti-chevron-right more" aria-hidden="true"></i></button>` : ""}
+    ${done ? "" : `${effortBlock}
+    <button class="primary" id="log-btn"><i class="ti ti-check" aria-hidden="true"></i>${btnLabel}</button>
+    <div class="card-links">
+      ${manualFirst ? "<span></span>" : `<button class="link" id="edit-btn"><i class="ti ti-pencil" aria-hidden="true"></i>Different numbers</button>`}
+      <button class="link" id="switch-btn"><i class="ti ti-arrows-exchange" aria-hidden="true"></i>Switch exercise</button>
+    </div>`}
+    ${reasonText && !manualFirst ? `<button class="reason one" id="why" aria-label="Why these numbers: ${esc(reasonText)}"><i class="ti ${icon}" aria-hidden="true"></i><span><b>Why:</b> ${esc(reasonText)}</span><i class="ti ti-chevron-right more" aria-hidden="true"></i></button>` : ""}
     ${technique}
     ${techniquePending(e) ? techCard(e) : e.techDone && done ? `<button class="ex-note" id="tech-edit" aria-label="Change ${esc(techniqueText(e))}"><i class="ti ti-bolt" aria-hidden="true"></i><span>${esc(techniqueText(e))}</span></button>` : ""}
     ${done ? "" : sorenessAsk(s, e)}
     ${warmRows}
-    <div class="sets">${rows}<button class="set add" id="add-set"><i class="ti ti-plus" aria-hidden="true"></i><span>Add a set</span>${!done && e.sets > Math.max(1, e.logged.length) ? `<span class="right" id="drop-set" role="button" aria-label="Remove the last planned set">remove one</span>` : ""}</button></div>
+    <div class="sets">${rows}<div class="set-acts"><button class="set add" id="add-set"><i class="ti ti-plus" aria-hidden="true"></i><span>Add a set</span></button>${!done && e.sets > Math.max(1, e.logged.length) ? `<button class="set add" id="drop-set" aria-label="Remove the last planned set"><i class="ti ti-minus" aria-hidden="true"></i><span>Remove one</span></button>` : ""}</div></div>
     ${done && !techniquePending(e) ? afterAsk(s, e, s.cur) : ""}
     ${e.stopped ? `<div class="label stopped"><i class="ti ti-hand-stop" aria-hidden="true"></i> ${e.logged.length ? `Stopped after ${e.logged.length} of ${e.stopped.of} sets` : "Skipped"}</div>` : ""}
     ${e.userNote ? `<button class="ex-note" id="note-btn" aria-label="Edit note"><i class="ti ti-note" aria-hidden="true"></i><span>${esc(e.userNote)}</span></button>` : ""}
@@ -228,14 +247,7 @@ function nowCard(s, e) {
     ${done ? `<div class="card-links">
       <button class="link" id="note-btn2"><i class="ti ti-note" aria-hidden="true"></i>${e.userNote ? "Edit note" : "Add note"}</button>
       ${e.stopped ? `<button class="link" id="resume-btn"><i class="ti ti-player-play" aria-hidden="true"></i>Resume</button>` : "<span></span>"}
-    </div>` : `
-    ${effortBlock}
-    <button class="primary" id="log-btn"><i class="ti ti-check" aria-hidden="true"></i>${btnLabel}</button>
-    <div class="card-links">
-      ${manualFirst ? "<span></span>" : `<button class="link" id="edit-btn"><i class="ti ti-pencil" aria-hidden="true"></i>Edit</button>`}
-      <button class="link" id="switch-btn"><i class="ti ti-arrows-exchange" aria-hidden="true"></i>Switch exercise</button>
-    </div>
-    <div class="card-links">
+    </div>` : `<div class="card-links">
       ${e.userNote ? "<span></span>" : `<button class="link" id="note-btn2"><i class="ti ti-note" aria-hidden="true"></i>Add note</button>`}
       <button class="link" id="stop-btn"><i class="ti ti-hand-stop" aria-hidden="true"></i>${e.logged.length ? "End exercise here" : "Skip exercise"}</button>
     </div>`}
@@ -274,16 +286,26 @@ function warmupRows(s, e, t, skip) {
 
 // ── Last time ──────────────────────────────────────────────────────────────
 const effortOf = (rir) => (rir == null ? "" : rir <= 0 ? "failed" : rir <= 2 ? `${rir} left` : `${rir}+ left`);
-const pastFor = (s, e, limit = 3) => pastSessionsFor(state.rows, { id: e.ex?.id ?? null, name: e.name }, {
-  excludeKey: s.sessionKey, limit, resolve: (n) => resolveExercise(n, state.index).match?.id ?? null,
-});
+// Tempo days are compared with tempo days and everything else with normal
+// sets, the same way the numbers are planned. If there's none of the same
+// kind yet, the latest of the other kind shows, labelled as such.
+function pastFor(s, e, limit = 3) {
+  const all = pastSessionsFor(state.rows, { id: e.ex?.id ?? null, name: e.name }, {
+    excludeKey: s.sessionKey, limit: 60, resolve: (n) => resolveExercise(n, state.index).match?.id ?? null,
+  });
+  const ctx = e.ex ? dayContexts(state.normSets.filter((x) => x.id === e.ex.id)).get(e.ex.id) : null;
+  const slow = (p) => (ctx?.get(p.date) ?? "standard") === "tempo";
+  const want = dayModeOf(s.dayKey) === "tempo-day";
+  const same = all.filter((p) => slow(p) === want);
+  return same.length ? same.slice(0, limit) : all.slice(0, 1).map((p) => ({ ...p, other: want ? "normal speed" : "tempo" }));
+}
 const setText = (x) => `${x.weight || "—"} × ${x.reps || "—"}`;
 
 function lastTimeRow(s, e) {
   const last = pastFor(s, e, 1)[0];
   // No history: the reason line under it already says so.
   if (!last) return "";
-  return `<button class="last" id="last-btn" aria-label="See what you did last time"><i class="ti ti-history" aria-hidden="true"></i><span><b>Last time</b> · ${esc(fmtDate(last.date))} · ${esc(last.sets.map(setText).join(", "))}</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>`;
+  return `<button class="last" id="last-btn" aria-label="See what you did last time"><i class="ti ti-history" aria-hidden="true"></i><span><b>Last ${last.other ? `(${last.other})` : dayModeOf(s.dayKey) === "tempo-day" ? "tempo day" : "time"}</b> · ${esc(fmtDate(last.date).replace(/^\w+, /, ""))} · ${esc(last.sets.map(setText).join(", "))}</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>`;
 }
 
 function lastTimeSheet() {
@@ -292,7 +314,7 @@ function lastTimeSheet() {
   const past = pastFor(s, e, 3);
   if (!past.length) return;
   const dayLabel = (d) => state.program.days.find((x) => x.key === d)?.label ?? d.split("—")[1]?.trim() ?? d;
-  const block = (p, full = true) => `<div class="group-title" style="margin:${full ? "6px" : "18px"} 0 2px">${esc(fmtDate(p.date))} · ${esc(dayLabel(p.day))}${p.name !== (e.ex?.name ?? e.name) ? ` <span class="mut">(${esc(p.name)})</span>` : ""}</div>
+  const block = (p, full = true) => `<div class="group-title" style="margin:${full ? "6px" : "18px"} 0 2px">${esc(fmtDate(p.date))} · ${esc(dayLabel(p.day))}${p.other ? ` <span class="mut">(${p.other}, so not a like-for-like comparison)</span>` : ""}${p.name !== (e.ex?.name ?? e.name) ? ` <span class="mut">(${esc(p.name)})</span>` : ""}</div>
     <div class="rows">${p.sets.map((x) => `<div class="row"><span>Set ${x.set}</span><span class="r"><span class="num" style="font-size:${full ? 22 : 17}px;color:var(--silver)">${esc(setText(x))}</span>${x.rir != null ? `<br>${esc(effortOf(x.rir))}` : ""}</span></div>`).join("")}
     ${p.note ? `<div class="h-note" style="padding:8px 0"><i class="ti ti-note" aria-hidden="true"></i> ${esc(p.note)}</div>` : ""}
     ${full && p.sessionNote ? `<div class="h-note" style="padding:0 0 8px"><i class="ti ti-notes" aria-hidden="true"></i> Workout: ${esc(p.sessionNote)}</div>` : ""}</div>`;
@@ -389,12 +411,14 @@ function tomorrow() {
 }
 
 function renderSaved(root, s) {
+  hideRest(); // no rest after the last workout set
   const pick = suggestNext(tomorrow());
   const next = pick.day;
   const sets = s.exercises.reduce((a, e) => a + e.logged.length, 0);
   root.innerHTML = `
     <header class="t-head"><div><div class="t-status">${esc(s.dayLabel)} · ${sets} sets</div><div class="t-day">${state.sync === "saving" ? "Saving…" : state.sync === "pending" ? "Saved on phone" : "Workout saved"}</div></div>${syncChip()}</header>
     ${assessmentCard(s.assessment)}
+    ${restText(restStats(s.exercises.flatMap((e) => e.logged))) ? `<div class="notice"><i class="ti ti-hourglass" aria-hidden="true"></i> ${esc(restText(restStats(s.exercises.flatMap((e) => e.logged))))}</div>` : ""}
     ${reviewCards()}
     <div class="empty">${state.sync === "saving" ? "Sending your sets to your sheet. You can close the app; it finishes next time if it doesn't get through." : state.sync === "pending" ? "Your sheet couldn't be reached, so this workout is saved on this phone and will sync next time IronLog opens online." : "Every set is in your sheet, and your strength estimates are updated."}
       ${pick.reason ? `<div class="mut" style="margin-top:10px">Next up: <b>${esc(next.label)}</b>. ${esc(pick.reason)}</div>` : ""}
@@ -480,12 +504,12 @@ function bind(root, s) {
   root.querySelector("#prev-ex")?.addEventListener("click", () => s.cur > 0 && setSession({ ...s, cur: s.cur - 1 }));
   root.querySelector("#next-ex")?.addEventListener("click", () => s.cur < s.exercises.length - 1 && setSession({ ...s, cur: s.cur + 1 }));
   root.querySelector("#edit-btn")?.addEventListener("click", () => editSheet(null));
-  root.querySelector("#add-set")?.addEventListener("click", (ev) => {
-    if (ev.target.closest("#drop-set")) {
-      setSession(removeSet(state.session, s.cur), { undoable: true });
-      buzz(10);
-      return toast("One set fewer", { label: "Undo", fn: () => undo() });
-    }
+  root.querySelector("#drop-set")?.addEventListener("click", () => {
+    setSession(removeSet(state.session, s.cur), { undoable: true });
+    buzz(10);
+    toast("One set fewer", { label: "Undo", fn: () => undo() });
+  });
+  root.querySelector("#add-set")?.addEventListener("click", () => {
     const next = addSet(state.session, s.cur);
     setSession(next, { undoable: true });
     buzz(10);
@@ -681,12 +705,14 @@ function commit(exIdx, entry) {
   const e = before.exercises[exIdx];
   const next = logSet(before, exIdx, entry, Date.now());
   buzz(15);
-  setSession(next, { undoable: true });
   const ex = e.ex;
   // Supersets: a short walk to the partner after the first one, a shared rest after the second.
   const partner = partnerOf(next, exIdx);
   const partnerOpen = partner != null && !isDone(next.exercises[partner]);
   const seconds = partnerOpen ? (partner > exIdx ? 20 : 75) : (e.restSec ?? null);
+  // Saved with the next set, so real rest can be compared with the timer.
+  if (entry.index == null) next.restPlanned = seconds ?? restSecondsFor(ex);
+  setSession(next, { undoable: true });
   const tech = techniquePending(next.exercises[exIdx]);
   // Myo-reps start 15 s after the last set; partials start right away.
   if (tech) {
@@ -727,7 +753,7 @@ const LEVER_WHY = {
   "back-off": "Two sessions in a row under the range means the weight is ahead of you. A little lighter gets you back into the range where you can progress again.",
   recalibrate: "It's been 4+ weeks on this one, so it starts a bit lighter with a rep to spare and set 1 resets the numbers.",
   intensify: "No progress for a few sessions, so the plan stays and a technique on the last set adds stimulus without adding a whole set.",
-  deload: "Deload week: same weights, well short of failure, half the sets. Fatigue drops so the next block can push harder.",
+  deload: "Deload week: about 10% lighter, well short of failure, half the sets. Fatigue drops so the next block can push harder.",
 };
 function whySheet() {
   const s = state.session;
@@ -739,7 +765,7 @@ function whySheet() {
   if (r?.range) lines.push(`Rep range ${r.range[0]}–${r.range[1]}, ${r.rir} rep${r.rir === 1 ? "" : "s"} left in the tank${s.block ? ` (week ${s.block.week} of ${s.block.of}${s.block.deload ? ", deload" : ""})` : ""}.`);
   else if (r?.aimReps) lines.push(`Target: ${r.aimReps} reps with ${r.rir} left, at the closest load you can make.`);
   if (r?.e1rm) lines.push(`Strength estimate: <b>${Math.round(r.e1rm)} lb</b>. It's only used to pick a new weight when the load changes.`);
-  lines.push("During the workout each set is judged against today's plan: within a rep, nothing changes; 2–3 reps over or under moves the rest by one rep. Your last set (max reps) is what sets next week's numbers.");
+  lines.push("During the workout each set is judged against today's plan: within a rep, nothing changes; beat it and the rest hold or go up, fall short and they ease off. Your last set (max reps) is what sets next week's numbers.");
   const plan = state.plan;
   if (plan && e.ex) {
     const ms = Object.entries(e.ex.contributions).filter(([m, c]) => c >= 1 && plan.muscles[m]).map(([m]) => [m, plan.muscles[m]]);
@@ -765,13 +791,17 @@ function editSheet(index) {
   let reps = uni ? (typeof t.reps === "object" ? { ...t.reps } : { L: t.reps, R: t.reps }) : Number(typeof t.reps === "object" ? Math.min(t.reps.L, t.reps.R) : t.reps) || e.slot.repRange[1];
   let rir = editing ? editing.rir : chosenRir ?? 2;
   const setNo = (editing ? editing.index : e.logged.length) + 1;
+  // A max-reps set starts empty: prefilling the target made one careless tap
+  // record it as your limit.
+  const ask = !editing && !rateEffort() && amrapSet(e, setNo - 1);
+  const goal = uni ? reps.L : reps;
 
   const stepper = (id, label, value) => `<div class="stepper"><span class="lbl">${label}</span><div class="ctl"><button data-dec="${id}" aria-label="Less ${label}"><i class="ti ti-minus" aria-hidden="true"></i></button><input id="${id}" inputmode="decimal" value="${value}" aria-label="${label}" /><button data-inc="${id}" aria-label="More ${label}"><i class="ti ti-plus" aria-hidden="true"></i></button></div></div>`;
   const html = `<h2>${editing ? "Fix" : "Log"} set ${setNo}</h2><div class="sub">${esc(e.ex?.name ?? e.name)} · ${unitsFor(e.ex)}</div>
     ${stepper("ed-load", "Load", fmt(load))}
-    ${uni ? stepper("ed-L", "Left reps", reps.L) + stepper("ed-R", "Right reps", reps.R) : stepper("ed-reps", "Reps", reps)}
+    ${uni ? stepper("ed-L", "Left reps", ask ? "" : reps.L) + stepper("ed-R", "Right reps", ask ? "" : reps.R) : stepper("ed-reps", "Reps", ask ? "" : reps)}
     ${rateEffort() ? `<div class="label">How close to failure?</div>
-    <div class="chips">${effortChips("erir", rir)}</div>` : amrapSet(e, setNo - 1) ? `<div class="label mut">As many reps as you got with good form.</div>` : ""}
+    <div class="chips">${effortChips("erir", rir)}</div>` : amrapSet(e, setNo - 1) ? `<div class="label mut">Enter the reps you got with good form. The target was ${goal}+.</div>` : ""}
     <button class="primary" id="ed-save"><i class="ti ti-check" aria-hidden="true"></i>${editing ? "Save set" : `Log set ${setNo}`}</button>
     ${editing ? `<div class="card-links"><span></span><button class="link" id="ed-del"><i class="ti ti-trash" aria-hidden="true"></i>Delete this set</button></div>` : ""}`;
   const el = sheet(html);
@@ -780,7 +810,7 @@ function editSheet(index) {
     const id = b.dataset.inc ?? b.dataset.dec; const dir = b.dataset.inc ? 1 : -1;
     const input = num(id);
     if (id === "ed-load") input.value = fmt(stepLoad(e.ex, Number(input.value) || 0, dir));
-    else input.value = Math.max(0, (Number(input.value) || 0) + dir);
+    else input.value = input.value === "" ? goal : Math.max(0, (Number(input.value) || 0) + dir);
   }));
   el.querySelectorAll("[data-erir]").forEach((b) => b.addEventListener("click", () => {
     rir = rirFor(b.dataset.erir, editing ? editing.rir : target(e).rir ?? 2);
@@ -795,6 +825,7 @@ function editSheet(index) {
     load = Number(num("ed-load").value);
     if (!(load >= 0)) return toast("Enter a load");
     const entryReps = uni ? { L: Number(num("ed-L").value), R: Number(num("ed-R").value) } : Number(num("ed-reps").value);
+    if (["ed-reps", "ed-L", "ed-R"].some((id) => num(id) && num(id).value.trim() === "")) return toast("Enter the reps you got");
     if (uni ? !(entryReps.L >= 0 && entryReps.R >= 0) : !(entryReps >= 0)) return toast("Enter reps");
     closeSheet();
     if (!rateEffort()) rir = inferRir(e, setNo - 1, entryReps);

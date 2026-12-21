@@ -7,6 +7,9 @@
 // Pure: session + rows + index + date in, plain data out.
 import { normalizeRows } from "./replay.js";
 import { defaultK, e1rmFrom, daysBetween } from "./model.js";
+import { dayContexts } from "./brain.js";
+import { dayModeOf } from "./programs.js";
+import { LANDMARKS } from "./volume.js";
 import { muscleState, niceMuscle, listText, WEEKLY_TARGET } from "./recovery.js";
 
 export const MAJOR = ["chest", "lats", "upper-back", "side-delts", "rear-delts", "biceps", "triceps", "quads", "hamstrings", "glutes", "calves"];
@@ -26,14 +29,17 @@ export function assessSession({ session, rows, index, date }) {
     d.get(s.date).push(s);
   }
 
-  // 1. Strength, per exercise done today.
+  // 1. Strength, per exercise done today. Tempo work is only compared with
+  // tempo work: its lighter weights aren't a dip from a strength day.
+  const ctx = dayContexts(all);
+  const nowCtx = dayModeOf(session.dayKey) === "tempo-day" ? "tempo" : "standard";
   const strength = [];
   for (const e of session.exercises) {
     if (!e.ex || !e.logged.length || !comparable(e.ex)) continue;
     const k = defaultK(e.ex.kClass);
     const todaySets = e.logged.map((l) => ({ load: l.load, reps: typeof l.reps === "object" ? Math.min(l.reps.L, l.reps.R) : l.reps, rir: l.rir }));
     const now = bestE1rm(todaySets, k);
-    const past = [...(byEx.get(e.ex.id) ?? new Map())].filter(([d]) => d < date).sort((a, b) => a[0].localeCompare(b[0]));
+    const past = [...(byEx.get(e.ex.id) ?? new Map())].filter(([d]) => d < date && (ctx.get(e.ex.id)?.get(d) ?? "standard") === nowCtx).sort((a, b) => a[0].localeCompare(b[0]));
     const last = past.length ? bestE1rm(past[past.length - 1][1], k) : null;
     const month = past.filter(([d]) => daysBetween(d, date) >= 21 && daysBetween(d, date) <= 42);
     const base = month.length ? bestE1rm(month[month.length - 1][1], k) : null;
@@ -103,8 +109,8 @@ export function assessSession({ session, rows, index, date }) {
   }
   const todayVol = volume.filter((v) => v.today);
   if (todayVol.length) {
-    const txt = todayVol.map((v) => `${niceMuscle(v.muscle)} ${Math.round(v.sets)}`).join(", ");
-    lines.push(`Weekly sets (last 7 days) for what you trained: ${txt}. Target is ${WEEKLY_TARGET[0]}–${WEEKLY_TARGET[1]}.`);
+    const txt = todayVol.map((v) => `${niceMuscle(v.muscle)} ${Math.round(v.sets)}${LANDMARKS[v.muscle]?.[1] ? ` (min ${LANDMARKS[v.muscle][1]})` : ""}`).join(", ");
+    lines.push(`Weekly sets (last 7 days) for what you trained: ${txt}. "Min" is the fewest that keeps a muscle growing.`);
   }
   if (behind.length) lines.push(`Falling behind for balanced growth: ${listText(behind.map((v) => niceMuscle(v.muscle)))} (under ${WEEKLY_TARGET[0] / 2} sets this week).`);
   if (effort.share != null) {

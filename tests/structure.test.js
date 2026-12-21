@@ -12,7 +12,9 @@ const slot = (id, sets, lo, hi) => ({ name: ex(id).name, exerciseId: id, sets, r
 
 test("isolation tops out at 4 sets an exercise, however many sets the muscle wants", () => {
   const a = allocateSets([{ ex: ex("leg-extension"), sets: 2 }], { quads: 10 }, { min: 2, max: 5 });
-  assert.equal(a.sets[0], ISO_MAX);
+  assert.equal(a.sets[0], ISO_MAX + 1); // the muscle's only exercise that day gets one more
+  const two = allocateSets([{ ex: ex("seated-leg-curl"), sets: 2 }, { ex: ex("lying-leg-curl"), sets: 2 }], { hamstrings: 20 }, { min: 2, max: 5, patternCap: 20 });
+  assert.deepEqual(two.sets, [ISO_MAX, ISO_MAX]);
 });
 
 test("extra quad sets don't all go to isolation: the squat keeps at least a third", () => {

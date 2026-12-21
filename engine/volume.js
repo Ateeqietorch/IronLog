@@ -230,7 +230,9 @@ export const COMPOUND_SHARE = 1 / 3;
 
 export function allocateSets(slots, desired, { min = 1, max = 5, patternCap = 6 } = {}) {
   const n = slots.map((s) => s.sets);
-  const maxOf = (s) => (s.ex?.kClass === "isolation" ? Math.min(max, ISO_MAX) : max);
+  // The only exercise a muscle gets that day can go one set further.
+  const sole = (s) => Object.entries(s.ex?.contributions ?? {}).some(([m, c]) => c >= 1 && desired[m] != null && slots.filter((x) => (x.ex?.contributions?.[m] ?? 0) >= 1).length === 1);
+  const maxOf = (s) => (s.ex?.kClass === "isolation" ? Math.min(max, ISO_MAX + (sole(s) ? 1 : 0)) : max);
   const isCompound = (s) => s.ex && s.ex.kClass !== "isolation";
   // Of the planned sets for muscle m, the share coming from compounds.
   const compoundShare = (m) => {
@@ -429,14 +431,21 @@ const NEEDS_COMPOUND = [
   ["chest", "a press for chest"],
   ["lats", "a pulldown, pull-up or row for back"],
 ];
-export function dayGaps(day, index) {
+// constraints: a flagged joint that the missing compound would load means
+// the gap is deliberate, so it's reported as protected instead of nagging
+// you to add a leg press back.
+const LOADS = { quads: /adductor|groin|hip|knee|inner thigh/i, chest: /shoulder|pec/i, lats: /shoulder/i };
+export function dayGaps(day, index, constraints = []) {
   const exs = (day.exercises ?? []).map((s) => (s.exerciseId ? index.byId.get(s.exerciseId) : null)).filter(Boolean);
   const out = [];
   for (const [m, what] of NEEDS_COMPOUND) {
     const direct = exs.filter((e) => (e.contributions?.[m] ?? 0) >= 1);
     if (!direct.length) continue;
     const backOk = m === "lats" && exs.some((e) => e.kClass !== "isolation" && ((e.contributions?.["upper-back"] ?? 0) >= 1));
-    if (!direct.some((e) => e.kClass !== "isolation") && !backOk) out.push({ muscle: m, text: `No ${what} today, only isolation work` });
+    if (!direct.some((e) => e.kClass !== "isolation") && !backOk) {
+      const flag = constraints.find((c) => c.type === "joint_flag" && !c.removed && LOADS[m]?.test(String(c.target)));
+      out.push({ muscle: m, protected: !!flag, text: flag ? `${m[0].toUpperCase()}${m.slice(1)} get isolation work only while your ${String(flag.target).replace(/-/g, " ")} is flagged` : `Today is missing ${what}` });
+    }
   }
   return out;
 }
