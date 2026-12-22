@@ -67,6 +67,7 @@ final class WebFiles: NSObject, WKURLSchemeHandler {
     func bootStarted() { if root != bundled { store.set(store.integer(forKey: "bootsUnfinished") + 1, forKey: "bootsUnfinished") } }
     func bootFinished() { store.set(0, forKey: "bootsUnfinished") }
 
+    var isDownloaded: Bool { root != bundled }
     var updateWaiting: Bool { store.string(forKey: "webCopy").map { $0 != root.lastPathComponent } ?? false }
 
     func checkForUpdate() async {

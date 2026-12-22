@@ -50,6 +50,13 @@ jobs:
             xcrun simctl io "$ID" screenshot "out/screen$n.png" || true
             mv "$DIR/smoke.json" "out/smoke$n.json"; cat "out/smoke$n.json"; echo
           done
+          # Self-update: make the bundled copy old, then let it fetch the live one.
+          APP=$(xcrun simctl get_app_container "$ID" com.ateeq.ironlog app)
+          node -e 'const f=process.argv[1]+"/Web/app-files.json",fs=require("fs"),m=JSON.parse(fs.readFileSync(f));m.version=1;m.files["styles/app.css"]="old";fs.writeFileSync(f,JSON.stringify(m))' "$APP"
+          xcrun simctl launch --terminate-running-process "$ID" com.ateeq.ironlog -smoke -update
+          for i in $(seq 40); do sleep 3; [ -s "$DIR/smoke.json" ] && break; done
+          mv "$DIR/smoke.json" out/smoke3.json; cat out/smoke3.json; echo
+          node -e 'const r=JSON.parse(require("fs").readFileSync("out/smoke3.json"));if(!r.started||!r.info.downloaded||r.kept!=="1"){console.error("self-update check failed");process.exit(1)}'
           node -e 'const r=n=>JSON.parse(require("fs").readFileSync(`out/smoke${n}.json`));const a=r(1),b=r(2);if(!a.started||a.net!=="blocked"||a.haptic!=="ok"||b.kept!=="1"||Object.values(a.tabs).some(x=>x<20)){console.error("startup check failed");process.exit(1)}'
       - name: Keep the build report
         if: always()

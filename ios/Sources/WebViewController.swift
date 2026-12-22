@@ -54,7 +54,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private func addScripts(to c: WKUserContentController) {
         let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        var js = "window.__IRONLOG_NATIVE__={version:\"\(app) (\(build)), workout logic \(files.manifest.version)\"};"
+        var js = "window.__IRONLOG_NATIVE__={version:\"\(app) (\(build)), workout logic \(files.manifest.version)\",downloaded:\(files.isDownloaded)};"
         if smoke { js += "window.__errs=[];addEventListener('error',e=>__errs.push(String(e.message||'load failed: '+(e.target&&(e.target.src||e.target.href)))),true);addEventListener('unhandledrejection',e=>__errs.push(String(e.reason)));" }
         // If iOS ever cleared the page's storage, put the last copy back
         // before the app starts.
@@ -206,23 +206,37 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private func blockNetworkThenLoad() {
         let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}}]"#
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "smoke", encodedContentRuleList: rules) { list, _ in
-            guard let list else { return self.report("no rules") }
+            guard let list = list else { return self.report("no rules") }
             self.web.configuration.userContentController.add(list)
-            self.load()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
-                let js = """
-                const n = window.webkit.messageHandlers.ironlog;
-                const old = localStorage.getItem('smoke'); localStorage.setItem('smoke', '1');
-                const tabs = {};
-                for (const t of ['history','progress','macros','coach','train']) { document.querySelector(`[data-tab=${t}]`).click(); await new Promise(r => setTimeout(r, 400)); tabs[t] = document.getElementById('view').innerText.length; }
-                let net; try { await fetch('https://example.com/'); net = 'open'; } catch { net = 'blocked'; }
-                return JSON.stringify({ started: !document.querySelector('.splash'), tabs, net, kept: old, status: await n.postMessage({type:'notifyStatus'}), haptic: await n.postMessage({type:'haptic',kind:'tap'}), font: document.fonts.check('16px Barlow'), top: getComputedStyle(document.documentElement).getPropertyValue('--x') || String(innerHeight), errors: window.__errs, info: window.__IRONLOG_NATIVE__, unfinished: await n.postMessage({type:'ready'}), text: document.getElementById('view').innerText.slice(0, 300) });
-                """
-                self.web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in
-                    switch r {
-                    case .success(let v): self.report(v as? String ?? "no result")
-                    case .failure(let e): self.report("failed: \(e)")
-                    }
+            if ProcessInfo.processInfo.arguments.contains("-update") {
+                // Only fetches the public web files, then starts from them.
+                Task { @MainActor in
+                    await self.files.checkForUpdate()
+                    self.restart()
+                    self.probe()
+                }
+            } else {
+                self.load()
+                self.probe()
+            }
+        }
+    }
+
+    private func probe() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+            let js = """
+            for (let i = 0; i < 80 && document.querySelector(".splash"); i++) await new Promise(r => setTimeout(r, 500));
+            const n = window.webkit.messageHandlers.ironlog;
+            const old = localStorage.getItem('smoke'); localStorage.setItem('smoke', '1');
+            const tabs = {};
+            for (const t of ['history','progress','macros','coach','train']) { document.querySelector(`[data-tab=${t}]`).click(); await new Promise(r => setTimeout(r, 400)); tabs[t] = document.getElementById('view').innerText.length; }
+            let net; try { await fetch('https://example.com/'); net = 'open'; } catch { net = 'blocked'; }
+            return JSON.stringify({ started: !document.querySelector('.splash'), tabs, net, kept: old, status: await n.postMessage({type:'notifyStatus'}), haptic: await n.postMessage({type:'haptic',kind:'tap'}), font: document.fonts.check('16px Barlow'), top: getComputedStyle(document.documentElement).getPropertyValue('--x') || String(innerHeight), errors: window.__errs, info: window.__IRONLOG_NATIVE__, unfinished: await n.postMessage({type:'ready'}), text: document.getElementById('view').innerText.slice(0, 300) });
+            """
+            self.web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in
+                switch r {
+                case .success(let v): self.report(v as? String ?? "no result")
+                case .failure(let e): self.report("failed: \(e)")
                 }
             }
         }
