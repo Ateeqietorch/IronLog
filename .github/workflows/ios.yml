@@ -1,0 +1,66 @@
+# Builds the iPhone app without a signature (you sign it when you sideload),
+# checks it starts in the simulator, and puts the .ipa on the Releases page.
+name: iPhone app
+
+on:
+  push:
+    branches: [main, "ios-test*"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: ios-build
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle the web app
+        run: node scripts/build-manifest.mjs --copy ios/Web && git diff --exit-code app-files.json
+      - name: Make the Xcode project
+        run: brew install xcodegen && cd ios && xcodegen
+      - name: Build the app
+        run: |
+          mkdir -p out
+          set -o pipefail
+          xcodebuild -project ios/IronLog.xcodeproj -scheme IronLog -configuration Release -sdk iphoneos \
+            -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee out/build.log | tail -40
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/IronLog.app Payload/
+          zip -qry out/IronLog.ipa Payload
+      - name: Start it in the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/IronLog.xcodeproj -scheme IronLog -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -15
+          ID=$(xcrun simctl list devices available -j | node -e 'const d=Object.entries(JSON.parse(require("fs").readFileSync(0)).devices).filter(([k])=>k.includes("iOS")).sort().flatMap(([,v])=>v).filter(x=>/^iPhone \d+( Pro)?$/.test(x.name));console.log(d.at(-1).udid)')
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
+          xcrun simctl install "$ID" simbuild/Build/Products/Release-iphonesimulator/IronLog.app
+          for n in 1 2; do
+            xcrun simctl launch --terminate-running-process "$ID" com.ateeq.ironlog -smoke
+            DIR=$(xcrun simctl get_app_container "$ID" com.ateeq.ironlog data)/Documents
+            for i in $(seq 40); do sleep 3; [ -s "$DIR/smoke.json" ] && break; done
+            xcrun simctl io "$ID" screenshot "out/screen$n.png" || true
+            mv "$DIR/smoke.json" "out/smoke$n.json"; cat "out/smoke$n.json"; echo
+          done
+          node -e 'const r=n=>JSON.parse(require("fs").readFileSync(`out/smoke${n}.json`));const a=r(1),b=r(2);if(!a.started||a.net!=="blocked"||a.haptic!=="ok"||b.kept!=="1"||Object.values(a.tabs).some(x=>x<20)){console.error("startup check failed");process.exit(1)}'
+      - name: Keep the build report
+        if: always()
+        run: |
+          cd out && git init -q && git checkout -q -b ios-build && git add -A
+          git -c user.name=github-actions -c user.email=actions@users.noreply.github.com commit -qm "Build ${{ github.run_number }} of ${{ github.sha }}: ${{ job.status }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-build
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete iphone-app --cleanup-tag -y || true
+          gh release create iphone-app out/IronLog.ipa --target ${{ github.sha }} --title "IronLog for iPhone (build ${{ github.run_number }})" --notes "Unsigned. Sign it with your own certificate to install."

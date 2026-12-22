@@ -3,7 +3,8 @@
 // today's workout or the program, including exact weights and reps and
 // exercises that aren't in the catalog yet. Nothing changes until Apply.
 import { state, applyProposal, ls, addConstraint, removeConstraint, brainSnapshot } from "./store.js";
-import { runAgent, applyProposalCard, undoAction } from "./agent.js";
+import { runAgent, runTool, applyProposalCard, undoAction } from "./agent.js";
+import { localAnswer } from "./coach-local.js";
 import { active, describe } from "../data/constraints.js";
 import { describeChange, validateChange, isDone } from "./session.js";
 import { e1rm } from "../engine/model.js";
@@ -89,7 +90,7 @@ const PROMPTS = [
   "Why are these my numbers today?",
   "Am I losing fat at the right rate?",
   "Prioritize my side delts",
-  "No sets under 8 reps",
+  "What's my next workout?",
   "I only have 45 minutes",
   "Which muscles am I neglecting?",
   "Something hurts on this exercise",
@@ -113,12 +114,12 @@ function renderCoachInner(root) {
     if (m.role === "user") return `<div class="msg me">${esc(m.content)}</div>`;
     const acts = (m.actions ?? []).map((a, j) => actionCard(a, i, j)).join("");
     const cards = (m.proposals ?? []).map((p, j) => (p.tool ? toolProposalCard(p, i, j) : proposalCard(p, i, j))).join("");
-    return `<div class="msg coach">${md(m.content)}</div>${acts}${cards}`;
+    return `<div class="msg coach">${md(m.content)}</div>${acts}${cards}${m.local ? `<div class="local-tag"><span><i class="ti ti-bolt" aria-hidden="true"></i> Answered by IronLog, no AI used</span>${i === thread.length - 1 && !busy ? `<button class="link" data-askai="${i}">Ask the AI instead</button>` : ""}</div>` : ""}`;
   }).join("");
   root.innerHTML = `
     <header class="p-head"><h1>Coach</h1><div style="display:flex;gap:6px"><button class="icon-btn" id="coach-rules" aria-label="Your training rules"><i class="ti ti-list-check" aria-hidden="true"></i></button>${thread.length ? `<button class="icon-btn" id="coach-clear" aria-label="Start a new conversation"><i class="ti ti-refresh" aria-hidden="true"></i></button>` : ""}</div></header>
     <div class="chat" id="chat">
-      ${thread.length ? msgs : `<div class="empty" style="margin-top:4px">Ask about today's numbers, tell it what's going on, or ask for a change. It sees your workout, history and strength estimates, and anything it changes, you approve first.</div>`}
+      ${thread.length ? msgs : `<div class="empty" style="margin-top:4px">Ask about today's numbers, tell it what's going on, or ask for a change. It sees your workout, history and strength estimates, and changes you ask for come with Undo. Common questions are answered on your phone; the rest uses AI.</div>`}
       ${busy ? `<div class="msg coach mut"><i class="ti ti-loader" aria-hidden="true"></i> ${esc(busyText)}</div>` : ""}
     </div>
     ${legacy ? `<div class="notice warn" style="margin:8px 12px">The coach is running in basic mode: it can explain the engine but can only change today's workout. Paste the new <b>apps-script/Code.js</b> into Apps Script and redeploy to give it full control of your plan.</div>` : ""}
@@ -130,6 +131,12 @@ function renderCoachInner(root) {
   root.querySelector("#composer").addEventListener("submit", (ev) => { ev.preventDefault(); send(root, root.querySelector("#coach-input").value); });
   if (pendingText && !busy) { const inp = root.querySelector("#coach-input"); inp.value = pendingText; pendingText = ""; inp.focus(); }
   root.querySelectorAll(".prompt").forEach((b) => b.addEventListener("click", () => send(root, b.textContent)));
+  root.querySelectorAll("[data-askai]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.askai), q = thread[i - 1]?.content;
+    if (!q) return;
+    thread.splice(i - 1, 2);
+    send(root, q, { ai: true });
+  }));
   root.querySelector("#coach-rules")?.addEventListener("click", rulesSheet);
   root.querySelector("#coach-clear")?.addEventListener("click", () => { thread = []; save(); renderCoach(root); });
   root.querySelectorAll("[data-apply]").forEach((b) => b.addEventListener("click", () => {
@@ -220,10 +227,24 @@ async function askCoach(payload) {
   }
 }
 
-async function send(root, text) {
+async function send(root, text, { ai = false } = {}) {
   const t = String(text ?? "").trim();
   if (!t || busy) return;
   thread.push({ role: "user", content: t });
+  // What the engine can answer itself doesn't cost a model call.
+  const own = ai ? null : localAnswer(t);
+  if (own) {
+    const sink = { actions: [], proposals: [] };
+    let err = null;
+    if (own.tool) { const out = await runTool(own.tool, own.input, sink); err = out?.error ?? null; }
+    if (!err) {
+      const i = thread.length;
+      sink.actions.forEach((a, j) => live.set(`a${i}:${j}`, a.snap));
+      thread.push({ role: "assistant", content: own.reply, local: true, actions: sink.actions.map((a) => ({ label: a.label, snap: a.snap })), proposals: sink.proposals });
+      save(); renderCoach(root);
+      return;
+    }
+  }
   busy = true; busyText = "Thinking…"; save(); renderCoach(root);
   // Only the recent conversation goes up; old turns just slow it down.
   const history = thread.slice(-12).map((m) => ({ role: m.role, content: m.content }));

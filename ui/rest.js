@@ -10,8 +10,9 @@
 //  - iPhone: web pages are frozen while locked, so nothing in here can fire.
 //    The opt-in Shortcuts hand-off starts the native Clock timer instead,
 //    which shows a live countdown on the lock screen and rings at 0.
-import { buzz } from "./dom.js";
+import { buzz, esc } from "./dom.js";
 import { state } from "./store.js";
+import { isNative, nativeCall } from "./native.js";
 
 let endsAt = 0, timer = null, endTimer = null, extra = 0, nextText = "", alerted = false;
 const TAG = "ironlog-rest";
@@ -80,7 +81,7 @@ export async function requestNotify() {
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 // ── iPhone: hand off to the native timer through Shortcuts ────────────────
-export function iosTimerOn() { return isIOS() && opt("iosTimer", false); }
+export function iosTimerOn() { return isIOS() && !isNative() && opt("iosTimer", false); }
 export function runIosTimer(seconds) {
   const name = encodeURIComponent(opt("iosShortcut", "IronLog Rest") || "IronLog Rest");
   window.location.href = `shortcuts://run-shortcut?name=${name}&input=text&text=${Math.max(1, Math.round(seconds))}`;
@@ -92,7 +93,14 @@ export function startRest(ex, { next = "", seconds = null } = {}) {
   endsAt = Date.now() + secs * 1000;
   extra = 0; nextText = next; alerted = false;
   show();
+  nativeRest();
   if (iosTimerOn()) runIosTimer(secs);
+}
+
+// The iPhone app schedules a real notification for the end of rest, so it
+// fires with the phone locked. It stays silent if IronLog is on screen.
+function nativeRest() {
+  if (isNative() && opt("nativeRest", true)) nativeCall("rest", { endAt: endsAt, next: nextText });
 }
 
 function finishAlert() {
@@ -120,9 +128,9 @@ function draw() {
   const over = left <= 0;
   const t = Math.abs(left);
   el.classList.toggle("over", over);
-  el.innerHTML = `<i class="ti ${over ? "ti-circle-check" : "ti-hourglass"}" aria-hidden="true"></i><span class="num">${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}</span><span class="mut" style="font-size:13px">${over ? "rest done" : "rest"}</span><span class="acts"><button id="rest-add">+30s</button><button id="rest-skip">${over ? "Hide" : "Skip"}</button></span>`;
+  el.innerHTML = `<i class="ti ${over ? "ti-circle-check" : "ti-hourglass"}" aria-hidden="true"></i><span class="num">${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}</span><span class="rest-next">${nextText ? `<span class="mut">${over ? "Go" : "Next"}</span> ${esc(nextText)}` : over ? "Rest done" : "Rest"}</span><span class="acts"><button id="rest-add">+30s</button><button id="rest-skip">${over ? "Hide" : "Skip"}</button></span>`;
   el.querySelector("#rest-add").onclick = () => {
-    endsAt = Math.max(endsAt, Date.now()) + 30000; extra += 30; alerted = false;
+    endsAt = Math.max(endsAt, Date.now()) + 30000; extra += 30; alerted = false; nativeRest();
     scheduleEnd(); draw();
   };
   el.querySelector("#rest-skip").onclick = hide;
@@ -145,6 +153,7 @@ function show() {
 export function hide() {
   clearInterval(timer); clearTimeout(endTimer);
   endsAt = 0;
+  if (isNative()) nativeCall("restCancel");
   document.getElementById("rest")?.classList.add("hidden");
   document.getElementById("app")?.classList.remove("resting");
   clearNotifications();
@@ -159,7 +168,7 @@ document.addEventListener("visibilitychange", () => {
     if (resting() && !alerted) notify(`Resting · back at ${clock(endsAt)}`, { body: nextText ? `Next: ${nextText}` : "", silent: true, renotify: false });
   } else {
     clearNotifications();
-    if (endsAt && !resting() && !alerted) { alerted = true; buzz([300, 120, 300]); beep(); }
+    if (endsAt && !resting() && !alerted) { alerted = true; if (!isNative()) { buzz([300, 120, 300]); beep(); } } // the app already sent its notification
     if (endsAt) draw();
   }
 });

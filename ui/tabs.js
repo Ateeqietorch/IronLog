@@ -13,10 +13,33 @@ import { e1rm } from "../engine/model.js";
 import { esc, sheet, closeSheet, fmtDate, setHaptics, toast } from "./dom.js";
 import { isIOS, notifySupported, requestNotify, testAlert, runIosTimer } from "./rest.js";
 import { askAbout } from "./coach.js";
+import { exerciseSheet } from "./exercise-page.js";
+import { isNative, nativeCall, nativeInfo } from "./native.js";
 
 const gear = `<button class="icon-btn" id="settings-btn" aria-label="Settings"><i class="ti ti-settings" aria-hidden="true"></i></button>`;
 
 function nameOf(id) { return state.index.byId.get(id)?.name ?? id; }
+
+let histShown = 20;
+const histOpen = new Set();
+
+// The last six weeks, Monday to Sunday: which days you trained. Tap one to
+// open that workout.
+function calendar(all) {
+  const by = new Map(all.map((x) => [x.date, x]).reverse());
+  const t = Date.parse(today() + "T00:00:00Z"), dow = (new Date(t).getUTCDay() + 6) % 7;
+  const start = t - (dow + 35) * 864e5;
+  const cells = Array.from({ length: 42 }, (_, i) => {
+    const d = new Date(start + i * 864e5).toISOString().slice(0, 10), w = by.get(d);
+    if (d > today()) return `<span class="cal-d off"></span>`;
+    const n = Number(d.slice(8)), cls = `cal-d${d === today() ? " today" : ""}`;
+    return w ? `<button class="${cls} on${dayModeOf(w.day) === "tempo-day" ? " tempo" : ""}" data-cal="${d}" aria-label="${esc(fmtDate(d))}: ${esc(w.day)}">${n}</button>` : `<span class="${cls}">${n}</span>`;
+  }).join("");
+  const n = [...by.keys()].filter((d) => Date.parse(d + "T00:00:00Z") >= start).length;
+  const anyTempo = all.some((x) => dayModeOf(x.day) === "tempo-day");
+  return `<section class="card cal"><div class="cal-top"><span><b class="num">${n}</b> workouts in 6 weeks</span>${anyTempo ? `<span class="xc-key"><span><i></i>Normal</span><span><i class="tempo"></i>Tempo</span></span>` : ""}</div>
+    <div class="cal-grid">${["M", "T", "W", "T", "F", "S", "S"].map((x) => `<span class="cal-h" aria-hidden="true">${x}</span>`).join("")}${cells}</div></section>`;
+}
 
 export function renderHistory(root) {
   const bySession = new Map();
@@ -29,20 +52,42 @@ export function renderHistory(root) {
     s.ex.get(r.exercise).push(r);
   }
   const label = (day) => state.program.days.find((d) => d.key === day)?.label ?? day.split("—")[1]?.trim() ?? day;
-  const sessions = [...bySession.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 40);
-  const blocks = sessions.map((s) => {
+  const all = [...bySession.values()].sort((a, b) => b.date.localeCompare(a.date));
+  const sessions = all.slice(0, histShown);
+  let month = "";
+  const blocks = sessions.map((s, idx) => {
+    const m = new Date(s.date + "T12:00:00").toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const head = m !== month ? `<div class="group-title h-month">${esc(m)}<span>${all.filter((x) => x.date.slice(0, 7) === s.date.slice(0, 7)).length} workouts</span></div>` : "";
+    month = m;
+    const open = histOpen.has(s.key) || (idx === 0 && !histOpen.has(`-${s.key}`));
+    const working = (sets) => sets.filter((x) => Number(String(x.weight).replace(/[^\d.]/g, "")) > 0 || String(x.weight).includes("L:"));
+    const nSets = [...s.ex.values()].reduce((t, x) => t + working(x).length, 0);
+    const top = `<button class="h-head" data-open="${esc(s.key)}" data-is="${open ? 1 : 0}" aria-expanded="${open}"><span class="h-date"><b class="num">${Number(s.date.slice(8))}</b><span>${esc(new Date(s.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" }))}</span></span><span class="h-what">${esc(label(s.day))}<br><span class="mut">${s.ex.size} exercises · ${nSets} sets${s.note || [...s.ex.values()].some((x) => x.some((y) => String(y.notes ?? "").trim())) ? ` · <i class="ti ti-note" aria-hidden="true"></i> notes` : ""}</span></span><i class="ti ti-chevron-${open ? "up" : "down"}" aria-hidden="true"></i></button>`;
+    if (!open) return `${head}<div class="h-card">${top}</div>`;
     const items = [...s.ex].map(([name, sets]) => {
-      const working = sets.filter((x) => Number(String(x.weight).replace(/[^\d.]/g, "")) > 0 || String(x.weight).includes("L:"));
-      const best = working.sort((a, b) => (parseFloat(String(b.weight).replace(/^L:/, "")) || 0) - (parseFloat(String(a.weight).replace(/^L:/, "")) || 0))[0];
       const note = sets.map((x) => String(x.notes ?? "").trim()).find(Boolean);
-      return `<div class="row"><span>${esc(name)}${note ? `<br><span class="h-note"><i class="ti ti-note" aria-hidden="true"></i> ${esc(note)}</span>` : ""}</span><span class="r">${working.length} sets${best ? ` · ${esc(best.weight)} × ${esc(best.reps)}` : ""}</span></div>`;
+      const list = working(sets).sort((x, y) => Number(x.set) - Number(y.set)).map((x) => `${sideText(x.weight)}×${sideText(x.reps)}`).join(", ");
+      return `<button class="h-ex" data-ex="${esc(sets[0].exerciseId || name)}"><span>${esc(name)}</span><span class="h-sets">${esc(list || "no sets")}</span>${note ? `<span class="h-note"><i class="ti ti-note" aria-hidden="true"></i> ${esc(note)}</span>` : ""}</button>`;
     }).join("");
     const rest = restStats([...s.ex.values()].flat());
-    const head = `${esc(fmtDate(s.date))} · ${esc(label(s.day))}`;
-    return `<div class="group-title" style="display:flex;justify-content:space-between;align-items:center">${head}${s.keyed ? `<span class="h-acts"><button class="link" data-sets="${esc(s.key)}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit sets</button><button class="link" data-notes="${esc(s.key)}"><i class="ti ti-note" aria-hidden="true"></i> ${s.note || [...s.ex.values()].some((x) => x.some((y) => y.notes)) ? "Edit notes" : "Add notes"}</button></span>` : ""}</div>
-      <div class="rows">${s.note ? `<div class="h-note" style="padding:10px 0;border-bottom:1px solid var(--seam)"><i class="ti ti-note" aria-hidden="true"></i> ${esc(s.note)}</div>` : ""}${items}${rest ? `<div class="row"><span class="mut">Average rest, set included</span><span class="r">${clock(rest.avg)}${rest.planned ? ` · timer ${clock(rest.planned)}` : ""}</span></div>` : ""}</div>`;
+    return `${head}<div class="h-card open">${top}${s.note ? `<div class="h-note" style="padding:0 0 8px"><i class="ti ti-note" aria-hidden="true"></i> ${esc(s.note)}</div>` : ""}${items}${rest ? `<div class="mut" style="font-size:13px;padding:8px 0 0">Average rest ${clock(rest.avg)} with the set included${rest.planned ? `, timer ${clock(rest.planned)}` : ""}</div>` : ""}
+      ${s.keyed ? `<div class="h-acts"><button class="link" data-sets="${esc(s.key)}"><i class="ti ti-pencil" aria-hidden="true"></i>Edit sets</button><button class="link" data-notes="${esc(s.key)}"><i class="ti ti-note" aria-hidden="true"></i>${s.note ? "Edit notes" : "Notes"}</button></div>` : ""}</div>`;
   }).join("");
-  root.innerHTML = `<header class="p-head"><h1>History</h1>${gear}</header>${blocks || `<div class="empty">Your logged workouts show up here.</div>`}<div style="height:16px"></div>`;
+  root.innerHTML = `<header class="p-head"><h1>History</h1>${gear}</header>${all.length ? calendar(all) : ""}${blocks || `<div class="empty">Your logged workouts show up here.</div>`}${all.length > histShown ? `<div class="prop-acts one" style="margin:12px"><button class="secondary" id="h-more" style="height:48px">Show older workouts</button></div>` : ""}<div style="height:16px"></div>`;
+  root.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
+    const k = b.dataset.open;
+    if (b.dataset.is === "1") { histOpen.delete(k); histOpen.add(`-${k}`); } else { histOpen.delete(`-${k}`); histOpen.add(k); }
+    renderHistory(root);
+  }));
+  root.querySelectorAll("[data-ex]").forEach((b) => b.addEventListener("click", () => exerciseSheet(b.dataset.ex)));
+  root.querySelector("#h-more")?.addEventListener("click", () => { histShown += 20; renderHistory(root); });
+  root.querySelectorAll("[data-cal]").forEach((b) => b.addEventListener("click", () => {
+    const i = all.findIndex((x) => x.date === b.dataset.cal);
+    if (i < 0) return;
+    histShown = Math.max(histShown, i + 5); histOpen.delete(`-${all[i].key}`); histOpen.add(all[i].key);
+    renderHistory(root);
+    [...root.querySelectorAll("[data-open]")].find((x) => x.dataset.open === all[i].key)?.scrollIntoView({ block: "start" });
+  }));
   root.querySelector("#settings-btn").onclick = settingsSheet;
   root.querySelectorAll("[data-notes]").forEach((b) => b.addEventListener("click", () => {
     const s = sessions.find((x) => x.key === b.dataset.notes);
@@ -309,7 +354,7 @@ export function renderProgress(root) {
     const [lo, hi] = ex ? effectiveRange(e.repRange, ex, { ...dir, programType: type ?? dir.programType }) : e.repRange;
     return `${e.sets} × ${lo}–${hi}`;
   };
-  const progDays = state.program.days.map((d) => `<div class="group-title" style="display:flex;justify-content:space-between;align-items:center">${esc(d.label)}<button class="link" style="margin:0" data-edit-day="${esc(d.key)}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</button></div><div class="rows">${d.exercises.map((e) => `<div class="row"><span>${esc(e.name)}</span><span class="r">${esc(scheme(d, e))}</span></div>`).join("")}</div>`).join("");
+  const progDays = state.program.days.map((d) => `<div class="group-title" style="display:flex;justify-content:space-between;align-items:center">${esc(d.label)}<button class="link" style="margin:0" data-edit-day="${esc(d.key)}"><i class="ti ti-pencil" aria-hidden="true"></i> Edit</button></div><div class="rows">${d.exercises.map((e) => `<button class="row drow" data-pex="${esc(e.exerciseId || e.name)}"><span>${esc(e.name)}</span><span class="r">${esc(scheme(d, e))}</span></button>`).join("")}</div>`).join("");
   const syncLine = state.programSync === "ok" ? "Saved to your sheet, so it's the same on every device." : state.programSync === "local" ? "Saved on this phone only for now. It retries your sheet each time the app opens." : "";
   const views = {
     plan: `${blockCard}${typeCard}
@@ -327,6 +372,7 @@ export function renderProgress(root) {
     ${views[planView] ?? views.plan}<div style="height:16px"></div>`;
   root.querySelectorAll("[data-view]").forEach((x) => x.addEventListener("click", () => { planView = x.dataset.view; renderProgress(root); }));
   root.querySelectorAll("[data-win]").forEach((x) => x.addEventListener("click", () => { progWindow = x.dataset.win; renderProgress(root); }));
+  root.querySelectorAll("[data-pex]").forEach((x) => x.addEventListener("click", () => exerciseSheet(x.dataset.pex)));
   root.querySelectorAll("[data-edit-day]").forEach((x) => x.addEventListener("click", () => editDaySheet(x.dataset.editDay)));
   bindGoals(root);
   root.querySelector("#pl-edit-prog")?.addEventListener("click", () => askAbout("Change my program: "));
@@ -427,7 +473,8 @@ export function settingsSheet() {
     <div class="toggle-row"><span>Vibrate on set and rest end</span><input type="checkbox" id="set-haptics" ${s.haptics ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--red-fill)" /></div>
     <button class="list-btn" id="rest-alerts"><span>Rest timer alerts</span><span class="mut">${esc(alertSummary(s))} <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
     <button class="list-btn" id="new-block"><span>Start a new training block</span><span class="mut">${state.plan?.block?.start ? `current started ${esc(fmtDate(state.plan.block.start))}` : ""}</span></button>
-    <a class="list-btn" href="v2.html" style="color:inherit;text-decoration:none"><span>Open classic IronLog</span><i class="ti ti-external-link" aria-hidden="true"></i></a>`);
+    ${isNative() ? "" : `<a class="list-btn" href="v2.html" style="color:inherit;text-decoration:none"><span>Open classic IronLog</span><i class="ti ti-external-link" aria-hidden="true"></i></a>`}
+    ${isNative() ? `<div class="mut" style="font-size:12px;margin-top:12px">iPhone app ${esc(nativeInfo().version ?? "")}</div>` : ""}`);
   el.querySelectorAll("[data-policy]").forEach((b) => b.addEventListener("click", () => {
     setSettings({ policy: b.dataset.policy });
     el.querySelectorAll("[data-policy]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.policy === b.dataset.policy)));
@@ -443,12 +490,27 @@ export function settingsSheet() {
 function alertSummary(s) {
   const on = [];
   if (s.restBeep ?? true) on.push("beep");
+  if (isNative()) { if (s.nativeRest ?? true) on.push("lock screen"); return on.length ? on.join(" + ") : "off"; }
   if (s.restNotify && notifySupported() && Notification.permission === "granted") on.push("notification");
   if (isIOS() && s.iosTimer) on.push("iPhone timer");
   return on.length ? on.join(" + ") : "off";
 }
 
+// In the iPhone app rest alerts are real notifications.
+async function nativeAlertsSheet() {
+  const s = state.settings, st = await nativeCall("notifyStatus");
+  const blocked = st === "denied";
+  const el = sheet(`<h2>Rest timer alerts</h2><div class="sub">What happens when a rest hits 0</div>
+    <div class="toggle-row"><span>Alert me when the phone is locked<br><span class="mut" style="font-size:13px">${blocked ? "Notifications are off for IronLog. Turn them on in iPhone Settings → Notifications → IronLog." : "A notification with your next set."}</span></span><input type="checkbox" id="na-rest" ${(s.nativeRest ?? true) && !blocked ? "checked" : ""} ${blocked ? "disabled" : ""} style="width:22px;height:22px;flex:none;accent-color:var(--red-fill)" /></div>
+    <div class="toggle-row"><span>Beep in the app<br><span class="mut" style="font-size:13px">Plays over your music. The silent switch mutes it.</span></span><input type="checkbox" id="na-beep" ${s.restBeep ?? true ? "checked" : ""} style="width:22px;height:22px;flex:none;accent-color:var(--red-fill)" /></div>
+    <button class="primary" id="na-test"><i class="ti ti-bell-ringing" aria-hidden="true"></i>Test in 5 seconds</button><div class="mut" style="font-size:13px;margin-top:8px">Tap it, then lock your phone.</div>`);
+  el.querySelector("#na-rest").addEventListener("change", (ev) => { setSettings({ nativeRest: ev.target.checked }); if (!ev.target.checked) nativeCall("restCancel"); });
+  el.querySelector("#na-beep").addEventListener("change", (ev) => setSettings({ restBeep: ev.target.checked }));
+  el.querySelector("#na-test").addEventListener("click", () => { nativeCall("rest", { endAt: Date.now() + 5000, next: "this is a test" }); toast("Lock your phone now"); });
+}
+
 function restAlertsSheet() {
+  if (isNative()) return nativeAlertsSheet();
   const s = state.settings;
   const ios = isIOS();
   const perm = notifySupported() ? Notification.permission : "unsupported";

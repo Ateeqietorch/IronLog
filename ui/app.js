@@ -5,6 +5,7 @@ import { renderHistory, renderProgress } from "./tabs.js";
 import { renderCoach } from "./coach.js";
 import { renderNutrition } from "./nutrition.js";
 import { setHaptics, toast } from "./dom.js";
+import { isNative, nativeCall } from "./native.js";
 
 const view = document.getElementById("view");
 let tab = "train";
@@ -37,17 +38,23 @@ document.querySelectorAll(".nav button").forEach((b) => b.addEventListener("clic
 subscribe(render);
 
 // Keep the screen on during a workout (DESIGN-SPEC.md §6).
-let wakeLock = null;
+let wakeLock = null, awake = null;
 async function keepAwake() {
+  if (isNative()) {
+    const on = !!(state.session && !state.session.saved);
+    if (on !== awake) { awake = on; nativeCall("awake", { on }); }
+    return;
+  }
   try { if ("wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); } catch { /* not allowed */ }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.session && !state.session.saved) keepAwake(); });
+if (isNative()) subscribe(() => keepAwake());
 window.addEventListener("online", () => { retryPending(); flushSaves().catch(() => {}); });
 
-if ("serviceWorker" in navigator && !window.__IRONLOG_FIXTURE__) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !isNative() && !window.__IRONLOG_FIXTURE__) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 boot({ fixture: window.__IRONLOG_FIXTURE__ ?? null })
-  .then(() => keepAwake())
+  .then(() => { keepAwake(); nativeCall("ready"); })
   .catch((err) => {
     console.error(err);
     view.innerHTML = `<div class="empty">IronLog couldn't start: ${String(err.message || err)}.<br><br><a class="secondary" style="text-decoration:none" href="v2.html">Open classic IronLog</a></div>`;

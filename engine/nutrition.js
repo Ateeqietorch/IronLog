@@ -105,9 +105,12 @@ export function macros(kcal, weightLb, goal = {}, { proteinPerLb = null } = {}) 
   return { kcal: r0(kcal), protein, fat: r0(fat), carbs: r0(carbs) };
 }
 
-// Average logged intake over the window, if enough days were logged.
-export function loggedIntake(intake = [], date, windowDays = 14) {
-  const xs = intake.filter((x) => x.date <= date && days(x.date, date) < windowDays && Number(x.kcal) > 300);
+// Average logged intake over the window, if enough days were logged. Today
+// isn't over, and a day with only one meal logged isn't what you ate: counting
+// either reads as "you barely eat and still aren't losing" and cuts calories
+// that never needed cutting. minKcal is the least that counts as a full day.
+export function loggedIntake(intake = [], date, windowDays = 14, minKcal = 300) {
+  const xs = intake.filter((x) => x.date < date && days(x.date, date) <= windowDays && Number(x.kcal) >= minKcal);
   if (xs.length < Math.ceil(windowDays * 0.5)) return null;
   return { kcal: xs.reduce((a, x) => a + Number(x.kcal), 0) / xs.length, days: xs.length };
 }
@@ -129,7 +132,7 @@ export function checkIn({ profile, goal, weights, intake = [], checkins = [], da
   let source = prev ? "unchanged" : "estimate";
   const rt = rate(weights, date);
   if (prev && rt && !goalChange) {
-    const logged = loggedIntake(intake, date);
+    const logged = loggedIntake(intake, date, 14, 0.7 * bmr({ ...profile, weightLb: weight }));
     // Intake: what you logged, else the targets you were given (assumed eaten).
     const eaten = logged?.kcal ?? avgTarget(checkins, addDays(date, -WINDOW_DAYS + 1), date);
     if (eaten) {
@@ -190,5 +193,7 @@ export function summary({ profile, goal, weights = [], intake = [], checkins = [
     goalRate: tr.length ? r1(goalRateLb(goal, tr[tr.length - 1].trend) * 100) / 100 : null, today: todayIn,
     nextCheckIn: nextCheckIn(checkins), weighIns14: cleanWeights(weights).filter((w) => w.date <= date && days(w.date, date) < 14).length,
     goal, profile,
+    lastWeighIn: cleanWeights(weights).filter((w) => w.date <= date).pop()?.date ?? null,
+    daysSinceWeighIn: cleanWeights(weights).filter((w) => w.date <= date).length ? days(cleanWeights(weights).filter((w) => w.date <= date).pop().date, date) : null,
   };
 }

@@ -150,3 +150,12 @@ Ateeq wanted one heavy day and one tempo day per muscle each week inside his PPL
 - **App**: like-for-like "last time" and end-of-workout comparison, log button near the top, scroll to top on a new exercise, max-reps entry starts blank, History → Edit sets, Program → Edit (no AI), lift goals, real rest times (columns R–T).
 - **Program backup**: falls back to the Nutrition table (key `program`) when the deployed backend has no Program tab. No redeploy needed.
 - Revert point: branch `pre-review-2026-12-21`.
+
+## Dec 21 2026: UI pass, rest of the review, iPhone app
+
+- **Macros**: one card with calories left and three bars, two buttons (Add food, Weigh in). Every way to add food is in one sheet. Today and days logged under 70% of resting burn no longer count as full days, so a half-logged day can't cut calories. A notice shows after 7 days without a weigh-in.
+- **History**: six-week calendar, one row per workout, tap to open. **Exercise page** (strength over time, best sets, sessions) from History, Program and the workout. **Workout overview** from the progress strip.
+- **Coach**: common questions are answered by the engine with no AI (`ui/coach-local.js`), always with "Ask the AI instead". The context block is cached, so a multi-step answer doesn't pay for it each time. Backend caps AI calls at 200 a day (needs a paste and redeploy to take effect).
+- **iPhone app** (`ios/`, see its README): a thin shell around the same files, unsigned .ipa from GitHub. No separate codebase.
+- **Every deploy**: bump `CACHE_NAME`, run `npm run manifest`. **A revert also needs a higher version**, or the iPhone app keeps what it has.
+- Revert point: branch `pre-ios-2026-12-21`.

@@ -23,84 +23,58 @@ export function renderNutrition(root) {
   const v = nutritionView();
   const t = v.target;
   const ate = v.today;
-  const bar = (have, want) => `<div class="vbar" style="width:100%;max-width:none"><i class="${have > want * 1.05 ? "high" : "ok"}" style="width:${Math.min(100, Math.round((have / Math.max(1, want)) * 100))}%"></i></div>`;
-  const macro = (label, g, have = null) => `<div class="macro"><div class="num" style="font-size:24px;color:var(--silver)">${g}<span class="mut" style="font-size:13px">g</span></div><div class="mut" style="font-size:12px">${label}${have != null ? ` · ${have} eaten` : ""}</div>${have != null ? bar(have, g) : ""}</div>`;
-
-  const targets = t ? `<section class="card">
-      <div class="label" style="margin-top:0"><i class="ti ti-flame" aria-hidden="true"></i> Today's targets</div>
-      <div style="display:flex;align-items:baseline;gap:8px"><span class="num" style="font-size:44px;color:var(--silver)">${t.kcal.toLocaleString()}</span><span class="mut">calories</span></div>
-      ${ate?.kcal ? `${bar(ate.kcal, t.kcal)}<div class="mut" style="font-size:13px;margin-top:4px">${ate.kcal.toLocaleString()} eaten · ${Math.max(0, t.kcal - ate.kcal).toLocaleString()} left</div>` : ""}
-      <div class="macros">${macro("Protein", t.protein, ate?.protein || ate?.meals?.length ? ate.protein ?? 0 : null)}${macro("Carbs", t.carbs, ate?.meals?.length ? ate.carbs ?? 0 : null)}${macro("Fat", t.fat, ate?.meals?.length ? ate.fat ?? 0 : null)}</div>
-    </section>` : `<div class="notice warn">Log your weight to get your first targets.</div>`;
-
-  const log = `<section class="card">
-      <div class="label" style="margin-top:0"><i class="ti ti-scale" aria-hidden="true"></i> Log today</div>
-      <form id="nu-log" class="nu-grid">
-        <label>Weight (lb)<input id="nu-w" inputmode="decimal" placeholder="${v.trendWeight ?? ""}" value="${state.weights.find((w) => w.date === today())?.weight ?? ""}" /></label>
-        <label>Calories eaten<input id="nu-k" inputmode="numeric" placeholder="optional" value="${ate?.kcal ?? ""}" /></label>
-        <label>Protein eaten (g)<input id="nu-p" inputmode="numeric" placeholder="optional" value="${ate?.protein ?? ""}" /></label>
-        <button class="primary" style="height:44px;font-size:19px;margin:0;align-self:end">Save</button>
-      </form>
-      <div class="mut" style="font-size:12px;margin-top:8px">Weigh in most mornings after the bathroom. Food is optional: log it and the targets get more accurate; skip it and they assume you hit them.</div>
-    </section>`;
-
-  // Food log: any of the last 30 days, today by default.
   if (logDate > today()) logDate = today();
   const isToday = logDate === today();
   const day = n.intake.find((x) => x.date === logDate) ?? null;
   const meals = day?.meals ?? [];
-  const dayTot = day && (day.kcal || meals.length) ? `${(day.kcal ?? 0).toLocaleString()} kcal · P${day.protein ?? 0} C${day.carbs ?? 0} F${day.fat ?? 0}` : "Nothing logged";
-  const mealCard = `<section class="card">
-      <div class="label" style="margin-top:0;display:flex;align-items:center;justify-content:space-between"><span><i class="ti ti-tools-kitchen-2" aria-hidden="true"></i> Food log</span>
-        <span class="day-nav"><button class="link" id="fl-prev" aria-label="Previous day" ${logDate <= addDays(today(), -30) ? "disabled" : ""}><i class="ti ti-chevron-left" aria-hidden="true"></i></button><span>${isToday ? "Today" : esc(fmtDate(logDate))}</span><button class="link" id="fl-next" aria-label="Next day" ${isToday ? "disabled" : ""}><i class="ti ti-chevron-right" aria-hidden="true"></i></button></span></div>
-      <div class="mut" style="font-size:13px;margin-bottom:10px">${dayTot}</div>
-      <form id="fl-quick">
-        <div class="note-label" style="margin-top:0">Exact macros</div>
-        <div class="nu-grid fl-quick">
-          <label>Protein g<input id="q-p" inputmode="decimal" /></label>
-          <label>Carbs g<input id="q-c" inputmode="decimal" /></label>
-          <label>Fat g<input id="q-f" inputmode="decimal" /></label>
-          <label>Calories<input id="q-k" inputmode="numeric" placeholder="auto" /></label>
-        </div>
-        <div style="display:flex;gap:8px;margin-top:8px"><input id="q-name" class="fs-q" style="margin:0;flex:1;height:44px" placeholder="Name (optional)" /><button class="primary" style="height:44px;width:auto;padding:0 18px;font-size:19px;margin:0">Add</button></div>
-      </form>
-      <div class="fl-add" style="margin-top:12px">
-        <button class="secondary" id="fl-search"><i class="ti ti-search" aria-hidden="true"></i>Search foods</button>
-        <button class="secondary" id="fl-label"><i class="ti ti-receipt" aria-hidden="true"></i>From a label</button>
-      </div>
-      <textarea id="nu-meal" rows="2" placeholder="Or describe it: Mom's chicken biryani, about 2 cups, with raita and a mango lassi"></textarea>
-      <button class="primary" id="nu-est" style="height:44px;font-size:19px;margin:8px 0 0"><i class="ti ti-sparkles" aria-hidden="true"></i>Estimate macros</button>
-      ${meals.length ? `<div class="rows" style="margin-top:10px">${meals.map((m) => `<button class="list-btn meal-row" data-meal="${esc(m.id)}"><span>${esc(m.name)}${m.portion && m.portion !== 1 ? ` <span class="mut">${m.portion}×</span>` : ""}<br><span class="mut" style="font-size:12px">${m.kcal} kcal · P${m.protein} C${m.carbs} F${m.fat}</span></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>`).join("")}</div>` : `<div class="mut" style="font-size:12px;margin-top:8px">Know your numbers? Type them above. Otherwise search the food list, copy a label, or describe homemade and restaurant food for an AI estimate.</div>`}
-    </section>`;
+  const has = !!(day && (day.kcal || day.protein || meals.length));
+  const pct = (have, want) => Math.min(100, Math.round((have / Math.max(1, want)) * 100));
+  const left = t ? t.kcal - (day?.kcal ?? 0) : 0;
+  const line = (label, have, want) => `<div class="m-line"><span>${label}</span><div class="vbar"><i class="${have > want * 1.1 ? "high" : "ok"}" style="width:${pct(have, want)}%"></i></div><span class="r"><b>${Math.round(have)}</b> / ${want} g</span></div>`;
 
-  const groceryCard = t ? `<section class="card">
-      <div class="label" style="margin-top:0"><i class="ti ti-shopping-cart" aria-hidden="true"></i> Grocery list</div>
-      <p class="review-txt" style="margin:4px 0 8px">A week of macro-friendly staples sized to your ${t.kcal.toLocaleString()} kcal / ${t.protein} g protein target, plus a sample day.</p>
-      <button class="link" id="nu-groc" style="margin:0">Open this week's list</button>
+  const targets = t ? `<section class="card">
+      <div class="m-top"><span class="label" style="margin:0">${isToday ? "Today" : esc(fmtDate(logDate))}</span>
+        <span class="day-nav"><button class="link" id="fl-prev" aria-label="Previous day" ${logDate <= addDays(today(), -30) ? "disabled" : ""}><i class="ti ti-chevron-left" aria-hidden="true"></i></button><button class="link" id="fl-next" aria-label="Next day" ${isToday ? "disabled" : ""}><i class="ti ti-chevron-right" aria-hidden="true"></i></button></span></div>
+      <div class="m-big"><span class="num">${Math.abs(has ? left : t.kcal).toLocaleString()}</span><span class="mut">${has ? (left >= 0 ? "calories left" : "calories over") : "calories to eat"}${has ? `<br>${(day.kcal ?? 0).toLocaleString()} of ${t.kcal.toLocaleString()} eaten` : ""}</span></div>
+      <div class="vbar m-cal"><i class="${left < -0.05 * t.kcal ? "high" : "ok"}" style="width:${pct(day?.kcal ?? 0, t.kcal)}%"></i></div>
+      ${line("Protein", day?.protein ?? 0, t.protein)}${line("Carbs", day?.carbs ?? 0, t.carbs)}${line("Fat", day?.fat ?? 0, t.fat)}
+      <div class="m-acts"><button class="primary" id="m-food"><i class="ti ti-plus" aria-hidden="true"></i>Add food</button><button class="secondary" id="m-weigh"><i class="ti ti-scale" aria-hidden="true"></i>${state.weights.some((w) => w.date === today()) ? `${r1(state.weights.find((w) => w.date === today()).weight)} lb today` : "Weigh in"}</button></div>
+    </section>` : `<section class="card"><p class="review-txt">Log your weight to get your first targets.</p><button class="primary" id="m-weigh"><i class="ti ti-scale" aria-hidden="true"></i>Weigh in</button></section>`;
+
+  // Old weigh-ins mean the targets can't adapt: say so where it's seen.
+  const stale = v.daysSinceWeighIn != null && v.daysSinceWeighIn >= 7
+    ? `<button class="notice warn m-stale" id="m-stale"><i class="ti ti-scale" aria-hidden="true"></i><span>Your last weigh-in was ${esc(fmtDate(v.lastWeighIn))}. Until you weigh in for a week or so, calories stay where they are. Goal: ${esc(goalText(n.goal))}.</span></button>` : "";
+
+  const mealCard = meals.length || (has && !meals.length) ? `<section class="card">
+      <div class="label" style="margin-top:0"><i class="ti ti-tools-kitchen-2" aria-hidden="true"></i> Food log</div>
+      ${meals.length ? meals.map((m) => `<button class="list-btn meal-row" data-meal="${esc(m.id)}"><span>${esc(m.name)}${m.portion && m.portion !== 1 ? ` <span class="mut">${m.portion}×</span>` : ""}<br><span class="mut" style="font-size:13px">P${m.protein} C${m.carbs} F${m.fat}</span></span><span class="r">${m.kcal}</span></button>`).join("") : `<div class="mut">A total for the day, no separate meals.</div>`}
     </section>` : "";
 
-  const tr = trend(state.weights, { until: today() }).slice(-42);
+  const groceryRow = t ? `<button class="list-btn" id="nu-groc"><span>Grocery list<br><span class="mut" style="font-size:12px">A week of staples sized to your targets</span></span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>` : "";
+
+  const tr = trend(state.weights).slice(-42); // ends at your last weigh-in, not a flat line to today
   const spark = tr.length >= 2 ? sparkline(tr) : "";
   const onTrack = v.rate != null && v.goalRate != null ? Math.abs(v.rate - v.goalRate) <= 0.25 : null;
   const trendCard = `<section class="card">
       <div class="label" style="margin-top:0"><i class="ti ti-trending-down" aria-hidden="true"></i> Weight trend</div>
       <div style="display:flex;justify-content:space-between;align-items:baseline"><span><span class="num" style="font-size:30px;color:var(--silver)">${v.trendWeight ?? "—"}</span> <span class="mut">lb trend</span></span>
-      <span class="mut" style="text-align:right;font-size:13px">${v.rate != null ? `${signed(v.rate)} lb/week now` : "Need ~2 weeks of weigh-ins"}<br>goal ${signed(v.goalRate ?? 0)} lb/week</span></div>
+      <span class="mut" style="text-align:right;font-size:13px">${v.rate != null ? `${signed(v.rate)} lb/week now` : "Rate needs a week or two of weigh-ins"}<br>goal ${signed(v.goalRate ?? 0)} lb/week</span></div>
       ${spark}
-      ${weighInRows(state.weights, 7)}
+      ${weighInRows(state.weights, 3)}
       ${onTrack != null ? `<div class="mut" style="font-size:13px;margin-top:6px">${onTrack ? "On track." : `${paceText(v.rate, v.goalRate)} The next check-in adjusts for it.`} ${v.weighIns14} weigh-ins in the last 2 weeks.</div>` : ""}
     </section>`;
 
   const last = [...n.checkins].sort((a, b) => a.date.localeCompare(b.date)).slice(-4).reverse();
   const checkCard = `<section class="card">
       <div class="label" style="margin-top:0"><i class="ti ti-calendar-check" aria-hidden="true"></i> Weekly check-in</div>
-      ${last[0] ? `<p class="review-txt" style="margin:4px 0 8px">${esc(last[0].why)}</p><div class="mut" style="font-size:13px">Burning about ${last[0].tdee.toLocaleString()} a day (${last[0].source === "logged" ? "from your food logs" : last[0].source === "assumed" ? "assuming you hit your targets" : "starting estimate"}). Next check-in ${v.nextCheckIn ? esc(fmtDate(v.nextCheckIn)) : "—"}.</div>` : ""}
+      ${last[0] ? `<p class="review-txt" style="margin:4px 0 8px">${esc(last[0].why)}</p><div class="mut" style="font-size:13px">Burning about ${last[0].tdee.toLocaleString()} a day (${last[0].source === "logged" ? "from your food logs" : last[0].source === "assumed" ? "assuming you hit your targets" : last[0].source === "estimate" ? "starting estimate" : "carried over from the last check-in"}). Next check-in ${v.nextCheckIn ? esc(fmtDate(v.nextCheckIn)) : "—"}.</div>` : ""}
       ${last.length > 1 ? `<div class="rows" style="margin-top:8px">${last.slice(1).map((c) => `<div class="row"><span>${esc(fmtDate(c.date))}</span><span class="r">${c.kcal.toLocaleString()} kcal${c.change ? ` (${c.change > 0 ? "+" : "−"}${Math.abs(c.change)})` : ""}</span></div>`).join("")}</div>` : ""}
       <button class="link" id="nu-check" style="margin:8px 0 0">Check in now</button>
     </section>`;
 
   const prot = n.proteinPerLb ?? GOALS[n.goal.type].protein;
   const settings = `<div class="group-title">Goal and settings</div><div class="rows">
+      ${groceryRow}
       <button class="list-btn" id="nu-goal"><span>Goal</span><span class="mut">${esc(goalText(n.goal))} <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
       <button class="list-btn" id="nu-act"><span>Activity outside the gym</span><span class="mut">${esc(ACTIVITY[n.profile.activity]?.label ?? "—")} <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
       <button class="list-btn" id="nu-prot"><span>Protein</span><span class="mut">${prot} g per lb <i class="ti ti-chevron-right" aria-hidden="true"></i></span></button>
@@ -108,34 +82,16 @@ export function renderNutrition(root) {
     </div>
     <div class="mut" style="font-size:12px;margin:10px 16px 16px">Targets start from a resting-burn formula, then each week the app compares what you ate (or your targets, if you don't log) with what your weight trend did, works out what you really burn, and moves calories at most 250 at a time toward your goal rate. Never below your resting burn.</div>`;
 
-  root.innerHTML = `<header class="p-head"><h1>Macros</h1></header>${targets}${mealCard}${log}${groceryCard}${trendCard}${checkCard}${settings}`;
+  root.innerHTML = `<header class="p-head"><h1>Macros</h1></header>${stale}${targets}${mealCard}${trendCard}${checkCard}${settings}`;
 
-  root.querySelector("#nu-log").addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const w = root.querySelector("#nu-w").value.trim(), k = root.querySelector("#nu-k").value.trim(), p = root.querySelector("#nu-p").value.trim();
-    const saved = [];
-    if (w) { if (!logWeight(w)) return toast("Weight looks off"); saved.push("weight"); }
-    if (k || p) { logIntake({ kcal: k || null, protein: p || null }); saved.push("food"); }
-    toast(saved.length ? `Saved ${saved.join(" and ")}` : "Nothing to save");
-  });
+  const weigh = () => weighSheet();
+  root.querySelector("#m-weigh")?.addEventListener("click", weigh);
+  root.querySelector("#m-stale")?.addEventListener("click", weigh);
+  root.querySelector("#m-food")?.addEventListener("click", foodSheet);
   bindWeighIns(root);
   root.querySelector("#wi-all")?.addEventListener("click", allWeighInsSheet);
-  root.querySelector("#nu-est").addEventListener("click", () => estimate(root));
-  root.querySelector("#fl-prev").addEventListener("click", () => { logDate = addDays(logDate, -1); renderNutrition(root); });
-  root.querySelector("#fl-next").addEventListener("click", () => { logDate = addDays(logDate, 1); renderNutrition(root); });
-  root.querySelector("#fl-search").addEventListener("click", searchSheet);
-  const qf = root.querySelector("#fl-quick");
-  const qv = (id) => qf.querySelector(id).value.trim();
-  const qAuto = () => { const k = kcalFromMacros(qv("#q-p"), qv("#q-c"), qv("#q-f")); qf.querySelector("#q-k").placeholder = k > 0 ? String(k) : "auto"; };
-  ["#q-p", "#q-c", "#q-f"].forEach((id) => qf.querySelector(id).addEventListener("input", qAuto));
-  qf.addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const m = quickMeal({ protein: qv("#q-p"), carbs: qv("#q-c"), fat: qv("#q-f"), kcal: qv("#q-k"), name: qv("#q-name") });
-    if (!m) return toast("Enter protein, carbs or fat");
-    addMeal(m, logDate);
-    toast(`Added ${m.kcal} kcal · P${m.protein} C${m.carbs} F${m.fat}`);
-  });
-  root.querySelector("#fl-label").addEventListener("click", labelSheet);
+  root.querySelector("#fl-prev")?.addEventListener("click", () => { logDate = addDays(logDate, -1); renderNutrition(root); });
+  root.querySelector("#fl-next")?.addEventListener("click", () => { logDate = addDays(logDate, 1); renderNutrition(root); });
   root.querySelectorAll("[data-meal]").forEach((b) => b.addEventListener("click", () => loggedSheet(b.dataset.meal)));
   root.querySelector("#nu-groc")?.addEventListener("click", () => grocerySheet(t));
   root.querySelector("#nu-check").addEventListener("click", () => { const c = runCheckIn({ force: true }); toast(c ? `Target: ${c.kcal.toLocaleString()} kcal` : "Log a weight first"); });
@@ -143,6 +99,53 @@ export function renderNutrition(root) {
   root.querySelector("#nu-act").addEventListener("click", activitySheet);
   root.querySelector("#nu-prot").addEventListener("click", proteinSheet);
   root.querySelector("#nu-prof").addEventListener("click", () => profileSheet());
+}
+
+function weighSheet() {
+  const cur = state.weights.find((w) => w.date === today()), last = state.weights[state.weights.length - 1];
+  const el = sheet(`<h2>Weigh in</h2><div class="sub">Best in the morning, after the bathroom, before eating.</div>
+    <form id="wg"><input class="big-in num" id="wg-w" inputmode="decimal" aria-label="Weight in pounds" placeholder="${last?.weight ?? "lb"}" value="${cur?.weight ?? ""}" /><button class="primary"><i class="ti ti-check" aria-hidden="true"></i>Save weight</button></form>`);
+  el.querySelector("#wg-w").focus({ preventScroll: true });
+  el.querySelector("#wg").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!logWeight(el.querySelector("#wg-w").value.trim())) return toast("Weight looks off");
+    closeSheet(); toast("Weight saved");
+  });
+}
+
+// One place to add food, whichever way is quickest.
+function foodSheet() {
+  const day = state.nutrition.intake.find((x) => x.date === logDate) ?? null;
+  const recent = recentMeals(state.nutrition.intake, { limit: 4 });
+  const el = sheet(`<h2>Add food</h2><div class="sub">To ${esc(dayWord())}</div>
+    ${recent.length ? `<div class="note-label">Again?</div><div class="chips-wrap">${recent.map((x, i) => `<button class="chip" data-again="${i}">${esc(x.name)} · ${x.kcal}</button>`).join("")}</div>` : ""}
+    <div class="fl-add" style="margin-top:12px"><button class="secondary" id="fl-search"><i class="ti ti-search" aria-hidden="true"></i>Search foods</button><button class="secondary" id="fl-label"><i class="ti ti-receipt" aria-hidden="true"></i>From a label</button></div>
+    <form id="fl-quick"><div class="note-label">Know the macros?</div>
+      <div class="nu-grid fl-quick"><label>Protein g<input id="q-p" inputmode="decimal" /></label><label>Carbs g<input id="q-c" inputmode="decimal" /></label><label>Fat g<input id="q-f" inputmode="decimal" /></label><label>Calories<input id="q-k" inputmode="numeric" placeholder="auto" /></label></div>
+      <div style="display:flex;gap:8px;margin-top:8px"><input id="q-name" class="fs-q" style="margin:0;flex:1;height:44px" placeholder="Name (optional)" aria-label="Name" /><button class="secondary" style="height:44px;width:auto;padding:0 20px;margin:0">Add</button></div></form>
+    <div class="note-label">Homemade or restaurant food</div>
+    <textarea id="nu-meal" rows="2" aria-label="Describe the meal" placeholder="Chicken biryani, about 2 cups, with raita"></textarea>
+    <button class="secondary" id="nu-est" style="margin-top:8px"><i class="ti ti-sparkles" aria-hidden="true"></i>Estimate with AI</button>
+    ${day?.meals?.length ? "" : `<details class="m-total"><summary>Only have the day's total?</summary><form id="nu-log" class="nu-grid" style="margin-top:8px"><label>Calories<input id="nu-k" inputmode="numeric" value="${day?.kcal ?? ""}" /></label><label>Protein g<input id="nu-p" inputmode="numeric" value="${day?.protein ?? ""}" /></label><button class="secondary" style="height:44px;margin:0;align-self:end">Save</button></form></details>`}`);
+  el.querySelectorAll("[data-again]").forEach((b) => b.addEventListener("click", () => servingsSheet({ ...recent[Number(b.dataset.again)], kind: "recent" })));
+  el.querySelector("#fl-search").addEventListener("click", searchSheet);
+  el.querySelector("#fl-label").addEventListener("click", labelSheet);
+  el.querySelector("#nu-est").addEventListener("click", () => estimate(el));
+  const qv = (id) => el.querySelector(id).value.trim();
+  ["#q-p", "#q-c", "#q-f"].forEach((id) => el.querySelector(id).addEventListener("input", () => { const k = kcalFromMacros(qv("#q-p"), qv("#q-c"), qv("#q-f")); el.querySelector("#q-k").placeholder = k > 0 ? String(k) : "auto"; }));
+  el.querySelector("#fl-quick").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const m = quickMeal({ protein: qv("#q-p"), carbs: qv("#q-c"), fat: qv("#q-f"), kcal: qv("#q-k"), name: qv("#q-name") });
+    if (!m) return toast("Enter protein, carbs or fat");
+    addMeal(m, logDate); closeSheet();
+    toast(`Added ${m.kcal} calories`);
+  });
+  el.querySelector("#nu-log")?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!qv("#nu-k") && !qv("#nu-p")) return toast("Enter calories or protein");
+    logIntake({ kcal: qv("#nu-k") || null, protein: qv("#nu-p") || null, date: logDate });
+    closeSheet(); toast("Day saved");
+  });
 }
 
 function paceText(rate, goal) {
@@ -162,7 +165,7 @@ function sparkline(tr) {
   const line = tr.map((x, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(x.trend).toFixed(1)}`).join("");
   const dots = tr.map((x, i) => (x.weight != null ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(x.weight).toFixed(1)}" r="2" class="sp-dot"/>` : "")).join("");
   return `<svg viewBox="0 0 ${W} ${H}" class="spark" role="img" aria-label="Weight over the last ${tr.length} days: dots are weigh-ins, the line is the trend">${dots}<path d="${line}" class="sp-line"/></svg>
-    <div class="mut" style="display:flex;justify-content:space-between;font-size:11px"><span>${esc(fmtDate(tr[0].date))}</span><span>${r1(lo)}–${r1(hi)} lb</span><span>today</span></div>`;
+    <div class="mut" style="display:flex;justify-content:space-between;font-size:11px"><span>${esc(fmtDate(tr[0].date))}</span><span>${r1(lo)}–${r1(hi)} lb</span><span>${esc(fmtDate(tr[tr.length - 1].date))}</span></div>`;
 }
 
 // ── Weigh-in entries ───────────────────────────────────────────────────────
@@ -303,7 +306,7 @@ async function estimate(root) {
   } catch (err) {
     toast(err.message || "Estimate failed");
   } finally {
-    btn.disabled = false; btn.textContent = "Estimate macros";
+    btn.disabled = false; btn.textContent = "Estimate with AI";
   }
 }
 

@@ -281,7 +281,9 @@ export function contextBlock() {
 export function systemBlocks() {
   return [
     { type: "text", text: RULES, cache_control: { type: "ephemeral" } },
-    { type: "text", text: "Context (JSON):\n" + JSON.stringify(contextBlock()) },
+    // Cached too: one message can take several model calls, and re-reading the
+    // context at full price each time was most of the cost.
+    { type: "text", text: "Context (JSON), as it was when the lifter sent this message. After you change something, trust the tool result over this:\n" + JSON.stringify(contextBlock()), cache_control: { type: "ephemeral" } },
   ];
 }
 
@@ -534,9 +536,10 @@ export async function runAgent(history, { onStatus = () => {} } = {}) {
   if (memoryCache == null) await loadMemory();
   const messages = history.map((m) => ({ role: m.role, content: m.content }));
   const sink = { actions: [], proposals: [] };
+  const system = systemBlocks();
   let reply = "";
   for (let i = 0; i < MAX_STEPS; i++) {
-    const res = await step({ system: systemBlocks(), tools: TOOLS, messages, max_tokens: 1500 });
+    const res = await step({ system, tools: TOOLS, messages, max_tokens: 1500 });
     const content = res.content ?? [];
     const text = content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
     const uses = content.filter((b) => b.type === "tool_use");

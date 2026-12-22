@@ -1,4 +1,5 @@
 // Small DOM helpers shared by the views.
+import { isNative, nativeCall } from "./native.js";
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 let scrimEl = null;
@@ -35,7 +36,9 @@ export function toast(msg, action = null) {
 
 let hapticsOn = true;
 export const setHaptics = (on) => { hapticsOn = !!on; };
-export function buzz(pattern) { if (hapticsOn && navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* unsupported */ } } }
+export function buzz(pattern) {
+  if (hapticsOn && isNative()) { nativeCall("haptic", { kind: Array.isArray(pattern) ? "alert" : pattern >= 15 ? "success" : "tap" }); return; }
+  if (hapticsOn && navigator.vibrate) { try { navigator.vibrate(pattern); } catch { /* unsupported */ } } }
 
 export function fmtDate(iso) {
   const d = new Date(iso + "T12:00:00");

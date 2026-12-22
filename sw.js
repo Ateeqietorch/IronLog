@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironlog-shell-v47";
+const CACHE_NAME = "ironlog-shell-v48";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const SHELL_FILES = [
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./icons/apple-touch-icon.png",
   "./styles/app.css",
   "./assets/fonts/fonts.css",
   "./assets/fonts/barlow-latin-400-normal.woff2",
@@ -61,6 +62,10 @@ const SHELL_FILES = [
   "./engine/reps.js",
   "./engine/history.js",
   "./ui/program-edit.js",
+  "./ui/native.js",
+  "./ui/exercise-page.js",
+  "./ui/coach-local.js",
+  "./engine/exercise-stats.js",
   "./ui/agent.js",
   "./engine/nutrition.js",
   "./engine/foods.js",

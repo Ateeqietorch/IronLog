@@ -81,3 +81,12 @@ test("gain goal: target above expenditure; maintain: on it", () => {
   const s = summary({ profile, goal: { type: "maintain" }, weights: w, checkins: [m], date: "2026-11-02" });
   assert.equal(s.target.kcal, m.kcal);
 });
+
+test("today and half-logged days don't count as intake", async () => {
+  const { loggedIntake } = await import("../engine/nutrition.js");
+  const log = [];
+  for (let i = 1; i <= 10; i++) log.push({ date: addDays("2026-12-20", -i), kcal: 2000 });
+  const base = loggedIntake(log, "2026-12-20", 14, 1100);
+  log.push({ date: "2026-12-20", kcal: 300 }, { date: "2026-12-09", kcal: 500 });
+  assert.deepEqual(loggedIntake(log, "2026-12-20", 14, 1100), base);
+});

@@ -654,6 +654,17 @@ function runCoach(ss, body) {
 }
 
 // Limits keep the relay from being a general-purpose proxy for the key.
+// The web app address is in a public repo, so a daily ceiling keeps a stranger
+// (or a bug) from running up the bill. A normal message takes 1 to 4 steps.
+const STEPS_PER_DAY = 200;
+function countStep() {
+  const props = PropertiesService.getScriptProperties();
+  const day = new Date().toISOString().slice(0, 10);
+  const cur = String(props.getProperty("COACH_STEPS") || "").split("|");
+  const n = cur[0] === day ? Number(cur[1]) || 0 : 0;
+  if (n >= STEPS_PER_DAY) throw new Error("the coach hit its daily limit of " + STEPS_PER_DAY + " AI calls; it resets overnight");
+  props.setProperty("COACH_STEPS", day + "|" + (n + 1));
+}
 const STEP_LIMITS = { system: 80000, messages: 60, tools: 24, maxTokens: 2500, messageChars: 200000 };
 
 function coachStep(body) {
@@ -665,6 +676,7 @@ function coachStep(body) {
   if (!messages.length || messages[0].role !== "user") throw new Error("messages must start with the lifter");
   if (JSON.stringify(messages).length > STEP_LIMITS.messageChars) throw new Error("conversation too long");
   const tools = Array.isArray(body.tools) ? body.tools.slice(0, STEP_LIMITS.tools) : [];
+  countStep();
   const max = Math.min(STEP_LIMITS.maxTokens, Math.max(256, Number(body.max_tokens) || 1500));
   let model = COACH_MODEL;
   let res = callClaudeRaw({ model, max_tokens: max, system, tools, messages });

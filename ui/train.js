@@ -15,6 +15,7 @@ import { startRest, primeAlerts, hide as hideRest, restSecondsFor } from "./rest
 import { restStats, restText } from "../engine/history.js";
 import { dayContexts } from "../engine/brain.js";
 import { dayModeOf } from "../engine/programs.js";
+import { exerciseSheet } from "./exercise-page.js";
 import { warmupSets, warmMuscles } from "../engine/warmup.js";
 
 let chosenRir = null; // reps-in-reserve chip for the set on screen
@@ -153,7 +154,7 @@ function draw(root, s) {
       </div>
       ${syncChip()}
     </header>
-    <div class="strip" aria-hidden="true">${strip}</div>
+    <button class="strip" id="overview-btn" aria-label="See the whole workout, ${s.exercises.filter(isDone).length} of ${s.exercises.length} exercises done">${strip}</button>
     ${state.offline ? `<div class="notice warn">Couldn't reach your sheet. Today's sets are saved on this phone and will sync.</div>` : ""}
     ${reviewCards()}
     ${deloadCard(s)}
@@ -212,8 +213,8 @@ function nowCard(s, e) {
   <section class="card" aria-label="Current exercise">
     <div class="card-top">
       <div>
-        <div class="ex-name">${esc(e.ex?.name ?? e.name)}${e.slot.trial ? `<span class="pill trial-pill"><i class="ti ti-flask" aria-hidden="true"></i>${e.slot.trial.n}/${e.slot.trial.of}</span>` : e.mode === "calibrating" && e.logged.length === 0 ? `<span class="pill">Calibrating</span>` : e.label && !done ? `<span class="pill lever ${LEVER_CLASS[e.lever] ?? ""}">${esc(e.label)}</span>` : ""}</div>
-        <div class="ex-sub">Exercise ${s.cur + 1} of ${s.exercises.length} · ${done ? "all sets done" : `set ${si + 1} of ${e.sets}`}${e.switchedFrom ? ` · instead of ${esc(e.switchedFrom)}` : e.slot.trial ? ` · instead of ${esc(e.slot.trial.fromName)}` : ""}${e.addOn ? ` · added for ${esc(niceMuscleName(e.addOn))}` : ""}</div>
+        <div class="ex-name"><button id="ex-page" class="ex-link" aria-label="${esc(e.ex?.name ?? e.name)}: history and progress">${esc(e.ex?.name ?? e.name)}</button>${e.slot.trial ? `<span class="pill trial-pill"><i class="ti ti-flask" aria-hidden="true"></i>${e.slot.trial.n}/${e.slot.trial.of}</span>` : e.mode === "calibrating" && e.logged.length === 0 ? `<span class="pill">Calibrating</span>` : e.label && !done ? `<span class="pill lever ${LEVER_CLASS[e.lever] ?? ""}">${esc(e.label)}</span>` : ""}</div>
+        <div class="ex-sub">${s.exercises.length > 1 ? `Exercise ${s.cur + 1} of ${s.exercises.length} · ` : ""} ${done ? "all sets done" : `set ${si + 1} of ${e.sets}`}${e.switchedFrom ? ` · instead of ${esc(e.switchedFrom)}` : e.slot.trial ? ` · instead of ${esc(e.slot.trial.fromName)}` : ""}${e.addOn ? ` · added for ${esc(niceMuscleName(e.addOn))}` : ""}</div>
         ${partner != null ? `<div class="ex-sub superset-tag"><i class="ti ti-link" aria-hidden="true"></i> Superset with ${esc(s.exercises[partner].ex?.name ?? s.exercises[partner].name)}: alternate, rest after the pair</div>` : ""}
       </div>
       <div class="ex-nav">
@@ -440,6 +441,8 @@ function bindReviews(root) {
 
 function bind(root, s) {
   root.querySelector("#day-btn")?.addEventListener("click", dayPicker);
+  root.querySelector("#overview-btn")?.addEventListener("click", overviewSheet);
+  root.querySelector("#ex-page")?.addEventListener("click", () => exerciseSheet(s.exercises[s.cur].ex?.id ?? s.exercises[s.cur].name));
   root.querySelector("#check-btn")?.addEventListener("click", checkSheet);
   root.querySelector("#deload-yes")?.addEventListener("click", () => { deloadNow(); toast("Deload week: half the sets, easy effort"); });
   root.querySelector("#deload-no")?.addEventListener("click", () => setSession({ ...state.session, deloadDismissed: true }));
@@ -732,7 +735,16 @@ function nextUpText(s) {
   const x = e && !isDone(e) ? e : s.exercises.find((y) => !isDone(y));
   if (!x) return "";
   const t = target(x);
-  return `${x.ex?.name ?? x.name} · set ${x.logged.length + 1}${t.load != null && x.plan ? `: ${fmt(t.load)} × ${t.reps}` : ""}`;
+  return `${t.load != null && x.plan ? `${fmt(t.load)} × ${t.reps}${!rateEffort() && amrapSet(x, x.logged.length) ? "+" : ""} · ` : ""}${x.ex?.name ?? x.name}`;
+}
+
+// The whole workout at a glance: every exercise with its sets; tap to jump.
+function overviewSheet() {
+  const s = state.session;
+  const total = s.exercises.reduce((a, e) => a + e.sets, 0), did = s.exercises.reduce((a, e) => a + e.logged.length, 0);
+  const el = sheet(`<h2>${esc(s.dayLabel)}</h2><div class="sub">${did} of ${total} sets done${s.minutes ? ` · about ${s.minutes} min in all` : ""}. Tap an exercise to go to it.</div>
+    ${s.exercises.map((e, i) => `<button class="list-btn ov" data-go="${i}" aria-current="${i === s.cur}"><i class="ti ${isDone(e) ? "ti-circle-check" : i === s.cur ? "ti-player-play" : "ti-circle"}" aria-hidden="true"></i><span>${esc(e.ex?.name ?? e.name)}<br><span class="ov-sets">${Array.from({ length: e.sets }, (_, k) => { const l = e.logged.find((x) => x.index === k), p = e.plan?.sets?.[k]; return l ? `<b>${fmt(l.load)}×${typeof l.reps === "object" ? Math.min(l.reps.L, l.reps.R) : l.reps}</b>` : p ? `${fmt(p.load)}×${p.reps}` : "—"; }).join("  ")}</span></span></button>`).join("")}`);
+  el.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { closeSheet(); setSession({ ...state.session, cur: Number(b.dataset.go) }); }));
 }
 
 function dayPicker() {

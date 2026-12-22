@@ -151,3 +151,15 @@ test("Feedback and Directives tables exist for the coach brain", () => {
     assert.equal(b.post({ action: "table_list", table }).records[0].value.id, "x1");
   }
 });
+
+test("coach steps stop at the daily cap", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const ask = (left) => {
+    const b = loadBackend({ props: { ANTHROPIC_API_KEY: "k", COACH_STEPS: left }, fetchReplies: [{ body: { content: [], stop_reason: "end_turn" } }] });
+    return b.post({ action: "coach_step", requestId: "s", system: "IronLog", tools: [], messages: [{ role: "user", content: "hi" }] });
+  };
+  const stopped = ask(`${today}|200`);
+  assert.equal(stopped.ok, false);
+  assert.match(stopped.msg, /daily limit/);
+  assert.equal(ask("2020-01-01|200").ok, true); // a new day starts over
+});
