@@ -37,10 +37,11 @@ test("logging from the note: exact sets, exercise done, rows saved with the note
   assert.equal(e.sets, 4);
   assert.ok(isDone(e));
   assert.equal(s.cur, 1);
-  assert.deepEqual(e.logged.map((l) => [l.load, l.reps, l.rir]), [[110, 8, 0], [110, 8, 0], [110, 8, 0], [130, 7, 2]]);
+  assert.deepEqual(e.logged.map((l) => [l.load, l.reps, l.rir]), [[110, 8, 0], [110, 8, 0], [110, 8, 0], [130, 7, null]]);
   assert.equal(noteSetsPending(e), null);
   const rows = toRows(s);
   assert.equal(rows.length, 4);
+  assert.ok(rows.every((r) => r[8] === ""), "nothing was rated, so no RPE");
   assert.match(String(rows[0][6]), /110x8/);
 });
 

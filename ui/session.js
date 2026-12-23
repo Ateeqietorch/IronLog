@@ -1,6 +1,7 @@
 // Session state for the Train screen. No DOM here, so it's testable in Node.
 // Every number comes from engine/prescribe.js; this file only keeps track of
 // which set you're on and turns the finished session into sheet rows.
+import { setTypeOf } from "../engine/effort.js";
 import { newModel, updateModel, loadFor, defaultK, e1rm } from "../engine/model.js";
 import { prescribe, ladderFor, aimReps, toEffective } from "../engine/prescribe.js";
 import { targetRir, deloadSets } from "../engine/meso.js";
@@ -239,6 +240,7 @@ export function logSet(session, exIdx, entry, now = null) {
   const rec = {
     index: si, load: Number(entry.load), reps: entry.reps, rir: entry.rir,
     plannedLoad: planned?.load ?? null, plannedReps: planned?.reps ?? null, plannedRir: planned?.rir ?? null,
+    ...(entry.unrated ? { unrated: true, setType: entry.setType ?? "" } : {}),
   };
   const old = e.logged.find((l) => l.index === si);
   if (old) Object.assign(rec, { at: old.at ?? null, rest: old.rest ?? null, restPlanned: old.restPlanned ?? null });
@@ -541,9 +543,10 @@ export function logFromNote(session, exIdx, sets) {
     const p = e.plan?.sets?.[i] ?? null;
     return {
       index: i, load: x.load, reps: uni ? { L: x.reps, R: x.reps } : x.reps,
-      // Fewer reps than planned at the planned weight means you ran out;
-      // otherwise the plan's effort.
-      rir: p && x.reps < p.reps && x.load === Number(p.load) ? 0 : p?.rir ?? e.plan?.reason?.rir ?? 2,
+      // Nothing here was rated: fewer reps than planned at the planned
+      // weight or lighter means you ran out, anything else is unknown.
+      rir: setTypeOf({ load: x.load, reps: x.reps, plannedLoad: p?.load, plannedReps: p?.reps }) === "short" ? 0 : null,
+      unrated: true, setType: setTypeOf({ load: x.load, reps: x.reps, plannedLoad: p?.load, plannedReps: p?.reps }),
       plannedLoad: p?.load ?? null, plannedReps: p?.reps ?? null, plannedRir: p?.rir ?? null, fromNote: true,
     };
   });
@@ -573,10 +576,12 @@ export function toRows(s) {
       const uni = typeof l.reps === "object";
       const weight = uni ? `L:${l.load}/R:${l.load}` : l.load;
       const reps = uni ? `L:${l.reps.L}/R:${l.reps.R}` : l.reps;
-      const rpe = l.rir == null ? "" : String(Math.max(0, 10 - l.rir));
+      // RPE is yours: only a rating you gave is saved there. What the app
+      // worked out goes in SetType.
+      const rpe = l.rir == null || l.unrated ? "" : String(Math.max(0, 10 - l.rir));
       rows.push([s.date, s.dayKey, e.name, l.index + 1, weight, reps, note, s.sessionKey, rpe, "1",
         e.ex?.id ?? "", l.plannedLoad ?? "", l.plannedReps ?? "", l.plannedRir ?? "", "", ENGINE_VERSION, sNote,
-        l.at ? Math.round(l.at / 1000) : "", l.rest ?? "", l.restPlanned ?? ""]);
+        l.at ? Math.round(l.at / 1000) : "", l.rest ?? "", l.restPlanned ?? "", l.setType ?? ""]);
     }
   }
   return rows;

@@ -34,7 +34,7 @@ export function rebuildSession(rows, exercises) {
       const same = x.from && String(x.from.weight) === String(weight) && String(x.from.reps) === String(reps);
       const blank = { date: base.date, day: base.day, exercise: e.name, notes: like?.notes ?? "", sessionKey: base.sessionKey, completed: "1", exerciseId: e.id ?? like?.exerciseId ?? "", engineVersion: base.engineVersion ?? "", sessionNote: base.sessionNote ?? "" };
       // Changed numbers drop the old effort rating: it described another set.
-      out.push({ ...(x.from ?? blank), set: n, weight, reps, rpe: same ? x.from.rpe : "" });
+      out.push({ ...(x.from ?? blank), set: n, weight, reps, rpe: same ? x.from.rpe : "", ...(x.from?.setType && !same ? { setType: "" } : {}) });
     }
   }
   return out.length ? { rows: out } : { error: "Keep at least one set" };

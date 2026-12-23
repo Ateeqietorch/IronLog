@@ -2,6 +2,7 @@
 // (COACH-ENGINE-SPEC.md §11 step 2) and measure how well the engine would
 // have predicted each session (§9). Pure: takes rows, returns models + stats.
 import { resolveExercise } from "./catalog.js";
+import { readEffort, falseFailure } from "./effort.js";
 import {
   newModel, prepareForSession, updateModel, closeSession, predictReps,
   fitK, fitFatigueDecay, cleanSet,
@@ -35,6 +36,9 @@ export function normalizeRows(rows, index, aliasDecisions = {}) {
     const name = String(r.exercise ?? "").trim();
     tempoKey.add(`${String(r.date).slice(0, 10)}|${name.toLowerCase()}`);
   }
+  const lastSet = new Map();
+  const groupOf = (r) => `${r.sessionKey || String(r.date).slice(0, 10)}|${String(r.exercise ?? "").trim()}`;
+  for (const r of rows) lastSet.set(groupOf(r), Math.max(lastSet.get(groupOf(r)) ?? 0, Number(r.set) || 0));
   for (const r of rows) {
     const name = String(r.exercise ?? "").trim();
     if (!name || !r.date) continue;
@@ -42,7 +46,11 @@ export function normalizeRows(rows, index, aliasDecisions = {}) {
     if (!id) { unresolved.set(name, (unresolved.get(name) ?? 0) + 1); continue; }
     const w = parseSided(r.weight), n = parseSided(r.reps);
     const rpe = r.rpe === "" || r.rpe == null ? null : Number(r.rpe);
-    const rir = rpe == null || Number.isNaN(rpe) ? null : Math.max(0, 10 - rpe);
+    const wrong = falseFailure({
+      rpe: r.rpe, load: Math.min(...Object.values(w)), reps: Math.min(...Object.values(n)), plannedLoad: r.plannedLoad, plannedReps: r.plannedReps,
+      lastSet: Number(r.set) === lastSet.get(groupOf(r)),
+    });
+    const rir = rpe == null || Number.isNaN(rpe) || wrong ? readEffort(r.setType, index.byId.get(id)?.kClass) : Math.max(0, 10 - rpe);
     const sides = Object.keys(w).filter((s) => n[s] != null);
     for (const side of sides) {
       const tempo = tempoKey.has(`${String(r.date).slice(0, 10)}|${name.toLowerCase()}`);

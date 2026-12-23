@@ -57,8 +57,8 @@ export const DEFAULT_TYPE = "volume";
 // with the day through the sheet, the log and every device with no new
 // storage. Strength days progress the weight (aim low in the range so the
 // load moves up often); tempo days progress reps at a fixed tempo and only
-// add weight at the top of the range. Tempo-day sets are their own context,
-// never compared with normal-tempo sets.
+// add weight at the top of the range. Tempo-day sets are their own context;
+// engine/tandem.js converts between the two so neither day drifts too light.
 export const DAY_MODES = Object.freeze({
   "strength-day": {
     id: "strength-day", name: "Strength day", short: "Heavy, fewer reps, add weight",
@@ -70,7 +70,7 @@ export const DAY_MODES = Object.freeze({
   "tempo-day": {
     id: "tempo-day", name: "Tempo day", short: "Lighter, set tempo, add reps",
     about: "Lighter weights on a set tempo (slow lowering, pause in the stretch). Reps climb each week at the same weight; the weight only goes up at the top of the range.",
-    progress: "Reps at the same tempo and weight. Never compared with strength-day sets.",
+    progress: "Reps at the same tempo and weight. If your strength day shows the weight is too light, it goes up.",
     setsFactor: 1, ranges: { compound: [8, 12], isolation: [10, 15] }, rir: null, tempoMode: "block", context: "tempo",
     rest: { compound: 120, isolation: 90 }, technique: null, policy: "reps-first",
   },

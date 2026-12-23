@@ -6,7 +6,9 @@ export const LOG_COLUMNS = ["Date", "Day", "Exercise", "Set", "Weight", "Reps", 
   "ExerciseId", "PlannedLoad", "PlannedReps", "PlannedRIR", "PredictedReps", "EngineVersion", "WorkoutNote",
   // When the set was logged (unix seconds), seconds since the set before, and
   // the rest the timer asked for.
-  "LoggedAt", "RestSec", "RestPlanned"];
+  "LoggedAt", "RestSec", "RestPlanned",
+  // How an unrated set was done: "max" (as many reps as possible), "short".
+  "SetType"];
 
 export const cleanDate = (raw) => String(raw ?? "").slice(0, 10);
 
@@ -30,6 +32,7 @@ export function rowToObject(r) {
     ...(r.length > 11 ? { plannedLoad: r[11] ?? "", plannedReps: r[12] ?? "", plannedRir: r[13] ?? "", predictedReps: r[14] ?? "", engineVersion: r[15] ?? "" } : {}),
     sessionNote: r[16] ?? "",
     ...(r[17] || r[18] || r[19] ? { loggedAt: r[17] ?? "", restSec: r[18] ?? "", restPlanned: r[19] ?? "" } : {}),
+    ...(r[20] ? { setType: String(r[20]) } : {}),
   };
 }
 
@@ -37,7 +40,7 @@ export function rowToObject(r) {
 export function objectToRow(o) {
   return [o.date, o.day, o.exercise, o.set, o.weight, o.reps, o.notes ?? "", o.sessionKey, o.rpe ?? "", o.completed ?? "",
     o.exerciseId ?? "", o.plannedLoad ?? "", o.plannedReps ?? "", o.plannedRir ?? "", o.predictedReps ?? "", o.engineVersion ?? "", o.sessionNote ?? "",
-    o.loggedAt ?? "", o.restSec ?? "", o.restPlanned ?? ""];
+    o.loggedAt ?? "", o.restSec ?? "", o.restPlanned ?? "", o.setType ?? ""];
 }
 
 export async function readLog(opts) {

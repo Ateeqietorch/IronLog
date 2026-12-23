@@ -1,4 +1,5 @@
 // Train screen (DESIGN-SPEC.md §5.1–5.5).
+import { setTypeOf, readEffort } from "../engine/effort.js";
 import { state, setSession, startDay, finishSession, hasPending, undo, isSaving, reviewTrial, suggestNext, today, addFeedback, feedbackFor, deloadNow } from "./store.js";
 import { blockLine } from "../engine/block.js";
 import { niceMuscleName } from "../engine/directives.js";
@@ -46,17 +47,16 @@ export function amrapSet(e, si) {
   if (!p || (p.rir ?? 2) >= 3) return false;
   return !!p.test || si === e.sets - 1;
 }
-// Reps left, worked out from what you did instead of asked. As far as you
-// could: 0 on isolation, 1 on compounds (stop before form breaks). Fell
-// short of the target: you ran out, so 0. Hit it: unknown, so nothing is
-// saved. Saving the plan's number there made the engine believe reps you
-// never rated and overshoot the next week's numbers.
-export function inferRir(e, si, reps) {
+// Effort worked out from what you did instead of asked, for the sets left
+// today and next time's plan. Never saved as an RPE. As far as you could: 0
+// left on isolation, 1 on compounds (stop before form breaks). Short of the
+// target at the weight asked: you ran out, so 0. Heavier than asked for
+// fewer reps, or on target: unknown, so nothing.
+export function inferEffort(e, si, reps, load) {
   const p = e?.plan?.sets?.[si];
   const n = typeof reps === "object" ? Math.min(reps.L, reps.R) : Number(reps);
-  if (amrapSet(e, si)) return e.ex?.kClass === "isolation" ? 0 : 1;
-  if (p && n < p.reps) return 0;
-  return null;
+  const setType = setTypeOf({ max: amrapSet(e, si), load, reps: n, plannedLoad: p?.load, plannedReps: p?.reps });
+  return { rir: readEffort(setType, e.ex?.kClass), setType, unrated: true };
 }
 
 const effortChips = (attr, rir) => EFFORT.map((b) => `<button class="chip effort" data-${attr}="${b.id}" aria-pressed="${bucketOf(rir) === b.id}" aria-label="${b.label}: ${b.hint}">${b.label}</button>`).join("");
@@ -528,7 +528,7 @@ function bind(root, s) {
       // Max-reps sets need the actual count.
       if (amrapSet(e, e.logged.length)) return editSheet(null);
       const reps = e.ex?.unilateral ? { L: t.reps, R: t.reps } : t.reps;
-      return commit(s.cur, { load: t.load, reps, rir: inferRir(e, e.logged.length, reps) });
+      return commit(s.cur, { load: t.load, reps, ...inferEffort(e, e.logged.length, reps, t.load) });
     }
     commit(s.cur, { load: t.load, reps: e.ex?.unilateral ? { L: t.reps, R: t.reps } : t.reps, rir: chosenRir });
   });
@@ -840,8 +840,7 @@ function editSheet(index) {
     if (["ed-reps", "ed-L", "ed-R"].some((id) => num(id) && num(id).value.trim() === "")) return toast("Enter the reps you got");
     if (uni ? !(entryReps.L >= 0 && entryReps.R >= 0) : !(entryReps >= 0)) return toast("Enter reps");
     closeSheet();
-    if (!rateEffort()) rir = inferRir(e, setNo - 1, entryReps);
-    commit(s.cur, { index: editing?.index, load, reps: entryReps, rir });
+    commit(s.cur, { index: editing?.index, load, reps: entryReps, ...(rateEffort() ? { rir } : inferEffort(e, setNo - 1, entryReps, load)) });
   });
 }
 
@@ -858,6 +857,6 @@ function tempoSheet() {
     <p class="review-txt">${esc(tempoText(t))}${e.plan?.technique ? " Myo-rep and partial reps after the last set use a normal pace." : ""}</p>
     <p class="review-txt">${esc(t.why)}</p>
     ${t.changed?.length ? `<p class="review-txt mut">Adjusted: ${esc(t.changed.join("; "))}.</p>` : ""}
-    <p class="review-txt mut">${t.mode === "block" ? "Tempo work: weights are compared only with sets at this same tempo, so lighter numbers here aren't a step back." : "Reps slowing down as you tire is fine. Keep the return controlled and the pause real; no bouncing."}</p>
+    <p class="review-txt mut">${t.mode === "block" ? "Tempo work: lighter than your strength day on purpose, because slow reps are harder. If your strength day shows this weight is too easy, it goes up." : "Reps slowing down as you tire is fine. Keep the return controlled and the pause real; no bouncing."}</p>
     <button class="primary" id="tempo-ok"><i class="ti ti-check" aria-hidden="true"></i>Got it</button>`).querySelector("#tempo-ok").addEventListener("click", closeSheet);
 }

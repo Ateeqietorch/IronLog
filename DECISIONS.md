@@ -1,5 +1,13 @@
 # Decisions log
 
+## Strength and tempo days in tandem, no made-up RPE — 2026-12-23
+Ateeq: tempo leg extensions were far too light (205 vs 260×8 on strength day), RPE 10s he never entered were in the sheet, and he wants weights, reps and sets in tandem across the two days.
+- **RPE is only ever his.** The app used to save RPE 10 on last sets and on any set under the rep target. It now leaves RPE blank and writes how the set was done in a new column U, `SetType` (`max` / `short`). The planner still reads those. No backend change: the sheet widens itself.
+- **Heavier than planned for fewer reps isn't a miss** (255×9 against 250×10). Old rows saved that way are read as unrated.
+- **Weight and reps** (`engine/tandem.js`): when the same exercise is on both days and the other day (last 21 days, 12% tempo conversion) shows 2+ spare reps beyond the plan, today's weight goes up: at most ~10% isolation / ~5% compound on tempo days, half that on strength days, one machine step always allowed. Tempo reps restart low in the range. It never lowers a weight, and doesn't offer one he came up short on in the last 6 weeks.
+- **Sets:** a muscle at least 1.5 sets short on the other kind of day in the last week gets up to one more; 2+ over gets one fewer. Flagged and sore muscles are left alone.
+- **Limits:** weight links need the same exercise on both days. Lying and seated curls are different machines, so they share sets, not weights. Off in deloads, first weeks back and calibration.
+
 
 ## Review fixes — 2026-12-07
 - **No made-up reps in reserve.** In rep-target mode a set where you hit the target is saved unrated. Before, it was saved at the planned reps-left, and the engine treated that as fact, which inflated strength estimates (~6% on bench) and made plans overshoot for 2–3 weeks, then fall back.

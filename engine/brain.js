@@ -25,6 +25,7 @@ import { tempoFor, flagHitsMuscle } from "./tempo.js";
 import { ladderFor } from "./prescribe.js";
 import { pyramidApplies, pyramidSets, heavierStraightSets } from "./pyramid.js";
 import { holdLastTime } from "./floor.js";
+import { linkDays, shareSets } from "./tandem.js";
 import { repsFirstSets } from "./reps.js";
 
 export const DEFAULT_MINUTES = 75;
@@ -163,6 +164,7 @@ export function planDay({
   const slotsIn = day.exercises.map((slot, i) => ({ slot, slotIndex: slot.origIndex ?? i, ex: slot.exerciseId ? index.byId.get(slot.exerciseId) ?? null : null }));
   const primaryToday = primaryOnDay(day, index);
   const desired = {};
+  const flagged = (m) => (dir.constraints ?? []).some((c) => c.type === "joint_flag" && !c.removed && c.source !== "default" && flagHitsMuscle(c.target, { contributions: { [m]: 1 } }));
   const soreToday = new Set();
   for (const m of primaryToday) {
     const t = targets[m];
@@ -181,12 +183,24 @@ export function planDay({
       want += add;
       t.debt = add;
     }
+    // Strength and tempo days share the week's sets.
+    else if (dayMode && !block.deload && !block.reentry && !soreToday.has(m) && !flagged(m)) {
+      const d = shareSets(want, otherDaySets({ m, dayMode, program, past, index, date }), t.perSession);
+      if (d) {
+        want += d; t.shared = d;
+      }
+    }
     // Program type: Tempo runs about 3/4 of the sets, Strength base 4/5.
     if (!block.deload && ptype.setsFactor !== 1) want = Math.max(1, want * ptype.setsFactor);
     want = Math.min(want, SESSION_CAP);
     if (block.deload) want = Math.max(1, want / 2);
     desired[m] = r1(want);
   }
+
+  const od = dayMode === "tempo-day" ? "strength" : "tempo";
+  const named = (n) => cap(listText(primaryToday ? [...primaryToday].filter((m) => targets[m]?.shared === n).map((m) => m.replace(/-/g, " ")) : []));
+  if (named(1)) notes.push({ kind: "note", rule: "tandem", text: `${named(1)}: short on your last ${od} day, so up to a set more today.` });
+  if (named(-1)) notes.push({ kind: "note", rule: "tandem", text: `${named(-1)}: extra sets on your last ${od} day, so up to a set fewer today.` });
 
   // ── Add-on: a lagging small muscle that today doesn't train ──────────────
   let addOn = null;
@@ -417,6 +431,14 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
     const t = repsFirstSets({ ex, history: anchors, repRange, nSets: nSets ?? slot?.sets ?? 3, rir: Number.isFinite(rir) ? rir : 1, date, bodyweight, gymProfile, lastAny, blockStart: block?.start ?? null });
     if (t) decision2 = decision2.reason?.technique && t.lever === "add-reps" ? { ...t, reason: { ...t.reason, technique: decision2.reason.technique } } : t;
   }
+  // Strength and tempo days in tandem: what the other day showed on this
+  // exercise can raise today's weight. The floor below still applies.
+  if (block?.dayMode && !block.deload && !block.reentry && !converted && !longGap && !extraRir) {
+    const now = typeOf(type).context;
+    const ctxOf = ctxReader(dayContexts(before.filter((s) => s.id === ex.id)).get(ex.id), dir.programTimeline ?? []);
+    const other = all.filter((h) => !skipDates.has(h.date) && ctxOf(h.date) === (now === "tempo" ? "standard" : "tempo"));
+    decision2 = linkDays({ ex, decision: decision2, other, own: anchors, type, repRange, rir: Number.isFinite(rir) ? rir : 1, date, gymProfile, bodyweight });
+  }
   // Last time is the floor: never less than you did last time at the same
   // point in the exercise unless there's a reason (deload, new block, sore,
   // long gap, test set), and the plan beats last time somewhere.
@@ -442,6 +464,22 @@ export function planExercise({ ex, slot, nSets, date, sets, models = {}, block, 
   const tempo = tempoFor(ex, type, { constraints: dir.constraints ?? [], technique: tech ?? decision2.reason?.technique ?? null });
   const restSec = typeRest(type, ex);
   return { blockTest: !!(firstInBlock && decision2.reason?.test), sets: decision2.sets?.length ?? nSets ?? slot?.sets ?? 3, rir: decision2.reason?.rehab ? 3 : rir, repRange, decision: decision2, history: history.slice(-3), label: leverLabel(decision2), tempo, restSec, programType: type };
+}
+
+// Sets a muscle got on the last strength day (seen from a tempo day) or the
+// last tempo day (seen from a strength day) that trains it, within a week.
+// 0 when that day was done but the muscle was skipped; null when there wasn't
+// one. A day counts as done when at least two of its exercises were logged.
+export function otherDaySets({ m, dayMode, program, past, index, date }) {
+  const want = dayMode === "tempo-day" ? "strength-day" : "tempo-day";
+  const clean = (d) => String(d ?? "").replace(/ \(Override\)$/, "");
+  const days = new Set(program.days.filter((d) => (dayModeOf(d.key) ?? dayModeOf(d.label)) === want && primaryOnDay(d, index).has(m)).map((d) => d.key));
+  const hits = past.filter((s) => s.day && s.side !== "R" && days.has(clean(s.day)) && daysBetween(s.date, date) <= 7);
+  if (!hits.length) return null;
+  const last = hits.reduce((a, s) => (s.date > a ? s.date : a), "");
+  const that = hits.filter((s) => s.date === last);
+  if (new Set(that.map((s) => s.id)).size < 2) return null;
+  return Math.round(that.reduce((a, s) => a + (index.byId.get(s.id)?.contributions?.[m] ?? 0), 0) * 10) / 10;
 }
 
 // History an exercise is progressed from: sessions done in the same context

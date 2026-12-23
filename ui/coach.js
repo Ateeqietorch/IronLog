@@ -51,7 +51,7 @@ export function buildContext() {
     const k = r.sessionKey || `${r.date}_${r.day}`;
     if (!bySession.has(k)) bySession.set(k, { date: r.date, day: r.day, sets: [], notes: {}, note: "" });
     const b = bySession.get(k);
-    b.sets.push(`${r.exercise} ${r.weight}x${r.reps}${r.rpe ? "@RPE" + r.rpe : ""}`);
+    b.sets.push(`${r.exercise} ${r.weight}x${r.reps}${r.rpe ? "@RPE" + r.rpe : r.setType === "max" ? " (max reps)" : ""}`);
     if (r.notes && String(r.notes).trim()) b.notes[r.exercise] = String(r.notes).trim();
     if (r.sessionNote && !b.note) b.note = String(r.sessionNote).trim();
   }
